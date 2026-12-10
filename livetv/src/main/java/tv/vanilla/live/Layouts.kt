@@ -59,6 +59,7 @@ fun RiverTab(a: MainActivity, c: LiveConfig?, accent: Color) {
     val guide = a.epg.value
     val favs = a.favorites.value
     val tick = minuteTick()
+    val guideTime = remember(tick) { System.currentTimeMillis() }
     val rows = remember(chans, guide, favs, tick, a.profile.value) {
         val now = System.currentTimeMillis()
         val placeholder = Regex("""off ?air|no program|no info|no event|scoreboard final""", RegexOption.IGNORE_CASE)
@@ -82,7 +83,7 @@ fun RiverTab(a: MainActivity, c: LiveConfig?, accent: Color) {
             Column {
                 Text("$title  ·  ${list.size}", color = Palette.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 48.dp, bottom = 10.dp))
                 LazyRow(contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    items(list, key = { it.index }) { ch -> ChannelCard(a, ch, guide[ch.tvgId], accent, Modifier, preview = true) }
+                    items(list, key = { it.index }) { ch -> ChannelCard(a, ch, guide[ch.tvgId], accent, Modifier, preview = true, guideTime = guideTime) }
                 }
             }
         }
@@ -107,6 +108,7 @@ fun SurfTab(a: MainActivity, c: LiveConfig?, accent: Color) {
     }
     val ch = list[ci.mod(list.size)]
     val (now, next) = remember(ch, guide, tick) { nowNext(guide[ch.tvgId]) }
+    val previous = Catchup.latestPast(ch, guide[ch.tvgId], System.currentTimeMillis())
     val focus = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
     var heldOk by remember { mutableStateOf(false) }
@@ -143,7 +145,10 @@ fun SurfTab(a: MainActivity, c: LiveConfig?, accent: Color) {
             Spacer(Modifier.width(48.dp))
             Column(Modifier.weight(1f)) {
                 Text("${group.orEmpty()}  ·  ${ci.mod(list.size) + 1} of ${list.size}", color = Palette.sub, fontSize = 15.sp)
-                Text(listOf(a.look.value.channelNumber(ch.number), ch.name).filter { it.isNotBlank() }.joinToString("  "), color = Palette.text, fontSize = 22.sp, modifier = Modifier.padding(top = 6.dp))
+                Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (Catchup.supports(ch)) CatchupBadge("Channel has catch-up")
+                    Text(listOf(a.look.value.channelNumber(ch.number), ch.name).filter { it.isNotBlank() }.joinToString("  "), color = Palette.text, fontSize = 22.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 Text(now?.title ?: "No guide info", color = Palette.text, fontSize = 44.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 18.dp))
                 if (now != null) {
                     Text("${fmt.format(now.start)} – ${fmt.format(now.stop)}", color = Palette.sub, fontSize = 17.sp, modifier = Modifier.padding(top = 8.dp))
@@ -151,6 +156,7 @@ fun SurfTab(a: MainActivity, c: LiveConfig?, accent: Color) {
                     if (now.desc.isNotBlank()) Text(now.desc, color = Palette.sub, fontSize = 16.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 16.dp).widthIn(max = 900.dp))
                 }
                 if (next != null) Text("Next  ${fmt.format(next.start)}  ${next.title}", color = Palette.sub, fontSize = 17.sp, modifier = Modifier.padding(top = 20.dp))
+                if (previous != null) Box(Modifier.padding(top = 8.dp)) { PastProgrammeLabel("Previous: ${previous.title}") }
                 if (ch.name in favs) Text("★ Favorite", color = Color(0xFFFFD166), fontSize = 15.sp, modifier = Modifier.padding(top = 12.dp))
             }
         }
@@ -158,7 +164,10 @@ fun SurfTab(a: MainActivity, c: LiveConfig?, accent: Color) {
             (1..4).map { list[(ci + it).mod(list.size)] }.distinct().filter { it != ch }.forEach { n ->
                 val (np, _) = nowNext(guide[n.tvgId])
                 Column(Modifier.width(220.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x22FFFFFF)).padding(10.dp)) {
-                    Text(n.name, color = Palette.sub, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        if (Catchup.supports(n)) CatchupBadge("Channel has catch-up")
+                        Text(n.name, color = Palette.sub, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
                     Text(np?.title ?: "—", color = Palette.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }

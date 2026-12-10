@@ -29,4 +29,25 @@ class ProgrammeActionsTest {
         try { assertNull(dueShowReminder(setOf(key), start)) }
         finally { Repo.notified.remove(key) }
     }
+
+    @Test fun guideLabelsOnlyEndedProgrammesInsideAnAdvertisedArchive() {
+        val archived = channel.copy(archiveDays = 2, archiveTemplate = "https://fixture.test/archive/{utc}")
+        val now = programme.stop
+        val expired = programme.copy(start = now - 2 * 86_400_000L, stop = programme.start)
+        val earlier = programme.copy(start = programme.start - 3_600_000L, stop = programme.start)
+        val airing = programme.copy(stop = now + 1)
+        val future = programme.copy(start = now + 1, stop = now + 3_600_000L)
+        val schedule = listOf(expired, future, programme, earlier, airing)
+
+        assertFalse(Catchup.supports(channel))
+        assertFalse(Catchup.supports(archived.copy(archiveTemplate = "")))
+        assertTrue(Catchup.supports(archived))
+        assertTrue(Catchup.has(archived, airing, now))
+        assertFalse(Catchup.hasPast(archived, airing, now))
+        assertFalse(Catchup.hasPast(archived, expired, now))
+        assertFalse(Catchup.hasPast(archived, future, now))
+        assertTrue(Catchup.hasPast(archived, programme, now))
+        assertEquals(programme, Catchup.latestPast(archived, schedule, now))
+        assertNull(Catchup.latestPast(channel, schedule, now))
+    }
 }

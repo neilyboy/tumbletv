@@ -2,6 +2,8 @@ package tv.vanilla.live
 
 import android.util.JsonReader
 import android.util.JsonToken
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.referentialEqualityPolicy
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -12,8 +14,8 @@ import java.time.format.DateTimeFormatter
 /** Dispatcharr catch-up: which channels keep an archive, and the timeshift URL for a past show. */
 object Catchup {
     data class Entry(val id: Int, val days: Int)
-    @Volatile private var byNum: Map<String, Entry> = emptyMap()
-    @Volatile private var byName: Map<String, Entry> = emptyMap()
+    private data class ArchiveIndex(val byNum: Map<String, Entry>, val byName: Map<String, Entry>)
+    private val archive = mutableStateOf(ArchiveIndex(emptyMap(), emptyMap()), referentialEqualityPolicy())
     @Volatile private var xc: Xc? = null
     @Volatile private var idNum: Map<String, Int> = emptyMap()
     @Volatile private var idName: Map<String, Int> = emptyMap()
@@ -48,7 +50,8 @@ object Catchup {
                 r.endArray()
             }
         }
-        byNum = num; byName = name; idNum = allNum; idName = allName; xc = x; loadedAt = System.currentTimeMillis()
+        idNum = allNum; idName = allName; xc = x; loadedAt = System.currentTimeMillis()
+        archive.value = ArchiveIndex(num, name)
     }
 
     private fun str(r: JsonReader): String = when (r.peek()) {
@@ -61,12 +64,26 @@ object Catchup {
     /** Dispatcharr's channel id (its Xtream stream id), for DVR. */
     fun channelId(ch: Channel): Int? = idNum[ch.number.substringBefore('.')] ?: idName[ch.name.lowercase()]
 
-    private fun find(ch: Channel) = byNum[ch.number.substringBefore('.')] ?: byName[ch.name.lowercase()]
+    private fun find(ch: Channel) = archive.value.let { it.byNum[ch.number.substringBefore('.')] ?: it.byName[ch.name.lowercase()] }
+
+    private fun archiveDays(ch: Channel) = ch.archiveDays.takeIf { it > 0 && ch.archiveTemplate.isNotBlank() } ?: find(ch)?.days
+
+    fun supports(ch: Channel): Boolean = archiveDays(ch) != null
+
+    private fun withinArchive(p: Programme, now: Long, days: Int) =
+        p.start < now && p.start > now - days * 86_400_000L
 
     /** The show has started and is still inside the channel's archive window. */
     fun has(ch: Channel, p: Programme, now: Long = System.currentTimeMillis()): Boolean {
-        val days = ch.archiveDays.takeIf { it > 0 && ch.archiveTemplate.isNotBlank() } ?: find(ch)?.days ?: return false
-        return p.start < now && p.start > now - days * 86_400_000L
+        val days = archiveDays(ch) ?: return false
+        return withinArchive(p, now, days)
+    }
+
+    fun hasPast(ch: Channel, p: Programme, now: Long): Boolean = p.stop <= now && has(ch, p, now)
+
+    fun latestPast(ch: Channel, programmes: List<Programme>?, now: Long): Programme? {
+        val days = archiveDays(ch) ?: return null
+        return programmes?.asSequence()?.filter { it.stop <= now && withinArchive(it, now, days) }?.maxByOrNull { it.start }
     }
 
     fun url(ch: Channel, p: Programme): String? {

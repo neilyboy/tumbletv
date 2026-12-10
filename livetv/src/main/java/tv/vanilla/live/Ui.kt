@@ -45,6 +45,8 @@ import androidx.compose.foundation.focusGroup
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.ui.text.input.ImeAction
@@ -506,13 +508,14 @@ private fun ChannelShelf(a: MainActivity, title: String, list: List<Channel>, gu
 }
 
 @Composable
-internal fun ChannelCard(a: MainActivity, ch: Channel, progs: List<Programme>?, accent: Color, modifier: Modifier, showGroup: Boolean = false, preview: Boolean = false) {
+internal fun ChannelCard(a: MainActivity, ch: Channel, progs: List<Programme>?, accent: Color, modifier: Modifier, showGroup: Boolean = false, preview: Boolean = false, guideTime: Long = 0L) {
     val (now, next) = nowNext(progs)
+    val previous = if (preview) Catchup.latestPast(ch, progs, guideTime) else null
     val fav = ch.name in a.favorites.value
     Surface(
         onClick = { if (preview) a.preview(ch) else a.play(ch) },
         onLongClick = { if (preview) a.cellMenu.value = ch to now else a.channelAction(ch) },
-        modifier = modifier.size(width = 250.dp, height = 150.dp),
+        modifier = modifier.size(width = 250.dp, height = if (preview) 168.dp else 150.dp),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
         colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.cardFocused),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.07f),
@@ -521,8 +524,11 @@ internal fun ChannelCard(a: MainActivity, ch: Channel, progs: List<Programme>?, 
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxWidth().height(78.dp).background(Color(0xFF1E2230)), contentAlignment = Alignment.Center) {
                 var logoFailed by remember(ch.logo) { mutableStateOf(false) }
-                if (ch.logo.isNotBlank() && !logoFailed) AsyncImage(ch.logo, ch.name, Modifier.fillMaxHeight(0.62f).fillMaxWidth(0.6f), contentScale = ContentScale.Fit, onError = { logoFailed = true })
-                else Text(ch.name, color = Palette.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 12.dp))
+                Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    if (preview && Catchup.supports(ch)) CatchupBadge("Channel has catch-up")
+                    if (ch.logo.isNotBlank() && !logoFailed) AsyncImage(ch.logo, ch.name, Modifier.height(48.dp).width(140.dp), contentScale = ContentScale.Fit, onError = { logoFailed = true })
+                    else Text(ch.name, color = Palette.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 Row(Modifier.align(Alignment.TopStart).padding(8.dp)) {
                     if (a.look.value.channelNumbers && ch.number.isNotBlank()) Text(ch.number, color = Palette.sub, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
@@ -531,11 +537,26 @@ internal fun ChannelCard(a: MainActivity, ch: Channel, progs: List<Programme>?, 
             Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
                 Text(now?.title ?: ch.name, color = Palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(next?.let { "Next: ${it.title}" } ?: if (now != null) ch.name else " ", color = Palette.sub, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (previous != null) PastProgrammeLabel("Previous: ${previous.title}")
                 if (showGroup) Text(ch.group, color = Palette.sub, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.weight(1f))
                 if (now != null) ProgressBar(now, accent)
             }
         }
+    }
+}
+
+@Composable
+internal fun CatchupBadge(label: String, color: Color = Color(0xFF8DE5B4)) {
+    Text("↺", color = color, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+        modifier = Modifier.padding(end = 5.dp).clearAndSetSemantics { contentDescription = label })
+}
+
+@Composable
+internal fun PastProgrammeLabel(title: String, color: Color = Palette.sub) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        CatchupBadge("Available on catch-up", color)
+        Text(title, color = color, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -669,13 +690,12 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
         a.tabBack = h
         onDispose { if (a.tabBack === h) a.tabBack = null }
     }
-    fun halfHour() = System.currentTimeMillis().let { it - it % (30 * 60_000L) }
-    var nowStart by remember { mutableStateOf(halfHour()) }
+    var guideTime by remember { mutableLongStateOf(System.currentTimeMillis()) }
     // Left from the first show / Right from the last moves the timeline by half an hour (back up to a week for catch-up).
     var offset by rememberSaveable { mutableLongStateOf(0L) }
-    val windowStart = nowStart + offset
+    val windowStart = guideTime - guideTime % (30 * 60_000L) + offset
     val shift: (Int) -> Unit = { d -> offset = (offset + d * 30 * 60_000L).coerceIn(-7 * 86_400_000L, 12 * 3_600_000L) }
-    LaunchedEffect(Unit) { while (true) { delay(30_000); nowStart = halfHour() } }
+    LaunchedEffect(Unit) { while (true) { delay(30_000); guideTime = System.currentTimeMillis() } }
     val look = a.look.value
     val windowMs = look.guideHours * 3_600_000L
 
@@ -734,13 +754,13 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
                 }
                 LazyColumn(state = gridState, contentPadding = PaddingValues(bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     itemsIndexed(rows, key = { _, ch -> ch.index }) { i, ch ->
-                        GuideRow(a, ch, guide[ch.tvgId], windowStart, windowMs, chanW, dpPerMs, accent,
+                        GuideRow(a, ch, guide[ch.tvgId], windowStart, windowMs, guideTime, chanW, dpPerMs, accent,
                             nowFocus.takeIf { i == 0 }, returnFocus.takeIf { i == returnFocusIndex }, shift) { focusedProg = it }
                     }
                 }
             }
-            val nowX = chanW + 8.dp + dpPerMs * (System.currentTimeMillis() - windowStart).toFloat()
-            if (System.currentTimeMillis() in windowStart..(windowStart + windowMs)) Box(Modifier.offset(x = nowX).width(2.dp).fillMaxHeight().background(accent.copy(alpha = 0.8f)))
+            val nowX = chanW + 8.dp + dpPerMs * (guideTime - windowStart).toFloat()
+            if (guideTime in windowStart..(windowStart + windowMs)) Box(Modifier.offset(x = nowX).width(2.dp).fillMaxHeight().background(accent.copy(alpha = 0.8f)))
         }
     }
 }
@@ -785,7 +805,7 @@ private fun <T> SubChips(values: List<T>, current: T, label: (T) -> String, acce
 
 @Composable
 private fun GuideRow(
-    a: MainActivity, ch: Channel, progs: List<Programme>?, windowStart: Long, windowMs: Long,
+    a: MainActivity, ch: Channel, progs: List<Programme>?, windowStart: Long, windowMs: Long, now: Long,
     chanW: Dp, dpPerMs: Dp, accent: Color, nowFocus: FocusRequester?, returnFocus: FocusRequester?, shift: (Int) -> Unit, onFocus: (Pair<Channel, Programme?>) -> Unit,
 ) {
     // After the timeline moves, keep the cursor in this row on the show at the edge.
@@ -812,6 +832,7 @@ private fun GuideRow(
         ) {
             if (a.look.value.channelNumbers) Text(ch.number, color = Palette.sub, fontSize = 13.sp, modifier = Modifier.width(36.dp))
             if (a.look.value.guideLogos && ch.logo.isNotBlank()) { AsyncImage(ch.logo, null, Modifier.size(width = 48.dp, height = 32.dp), contentScale = ContentScale.Fit); Spacer(Modifier.width(8.dp)) }
+            if (Catchup.supports(ch)) CatchupBadge("Channel has catch-up")
             Text(ch.name, color = Palette.text, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(8.dp))
@@ -819,19 +840,17 @@ private fun GuideRow(
             GuideCell(ch.name, "", dpPerMs * windowMs.toFloat(), false, accent, { a.preview(ch) }, { a.cellMenu.value = ch to null }, nowMod.then(edge(true, true))) { onFocus(ch to null) }
         } else {
             var cursor = windowStart
-            val nowMs = System.currentTimeMillis()
-            val target = visible.firstOrNull { it.start <= nowMs && it.stop > nowMs } ?: visible.first()
+            val target = visible.firstOrNull { it.start <= now && it.stop > now } ?: visible.first()
             visible.forEachIndexed { vi, p -> key(p.start) {
                 val s = maxOf(p.start, windowStart)
                 if (s > cursor) Spacer(Modifier.width(dpPerMs * (s - cursor).toFloat()))
                 val e = minOf(p.stop, end)
-                val now = System.currentTimeMillis()
-                val past = p.stop <= now
-                val archived = Catchup.has(ch, p, now)
+                val archived = Catchup.hasPast(ch, p, now)
                 GuideCell(
-                    p.title, (if (archived) "↺ " else "") + fmtTime(p.start), dpPerMs * (e - s).toFloat() - 4.dp, p.start <= now && p.stop > now, accent,
-                    { if (past && archived) a.playCatchup(ch, p) else a.preview(ch) }, { a.cellMenu.value = ch to p },
+                    p.title, fmtTime(p.start), dpPerMs * (e - s).toFloat() - 4.dp, p.start <= now && p.stop > now, accent,
+                    { if (Catchup.hasPast(ch, p, System.currentTimeMillis())) a.playCatchup(ch, p) else a.preview(ch) }, { a.cellMenu.value = ch to p },
                     (if (p === target) nowMod else Modifier).then(edge(vi == 0, vi == visible.lastIndex)),
+                    archived = archived,
                 ) { onFocus(ch to p) }
                 Spacer(Modifier.width(4.dp))
                 cursor = e
@@ -841,7 +860,7 @@ private fun GuideRow(
 }
 
 @Composable
-private fun GuideCell(title: String, sub: String, width: Dp, airing: Boolean, accent: Color, onClick: () -> Unit, onLong: () -> Unit, modifier: Modifier = Modifier, onFocus: () -> Unit) {
+private fun GuideCell(title: String, sub: String, width: Dp, airing: Boolean, accent: Color, onClick: () -> Unit, onLong: () -> Unit, modifier: Modifier = Modifier, archived: Boolean = false, onFocus: () -> Unit) {
     Surface(
         onClick = onClick,
         onLongClick = onLong,
@@ -858,7 +877,9 @@ private fun GuideCell(title: String, sub: String, width: Dp, airing: Boolean, ac
             if (airing) Box(Modifier.width(3.dp).fillMaxHeight().background(accent))
             Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
                 Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (sub.isNotBlank()) Text(sub, fontSize = 12.sp, maxLines = 1, color = LocalContentColor.current.copy(alpha = 0.65f))
+                val secondary = LocalContentColor.current.copy(alpha = 0.65f)
+                if (archived) PastProgrammeLabel(sub, secondary)
+                else if (sub.isNotBlank()) Text(sub, fontSize = 12.sp, maxLines = 1, color = secondary)
             }
         }
     }
