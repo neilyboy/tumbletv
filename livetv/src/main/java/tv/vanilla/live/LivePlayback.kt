@@ -1,0 +1,681 @@
+@file:OptIn(ExperimentalTvMaterial3Api::class)
+
+package tv.vanilla.live
+
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
+import android.util.Log
+import android.view.KeyEvent
+import android.view.WindowManager
+import androidx.activity.compose.BackHandler
+import androidx.annotation.OptIn as AndroidXOptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.Timeline
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.LoadControl
+import androidx.media3.exoplayer.analytics.AnalyticsListener
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.upstream.DefaultAllocator
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
+import androidx.tv.material3.*
+import coil.compose.AsyncImage
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import java.time.Instant
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+
+private const val LIVE_STALL_MS = 20_000L
+
+internal fun liveStartupMs(liveWindow: Boolean, rebuffering: Boolean): Int = when {
+    rebuffering -> 5_000
+    liveWindow -> 3_000
+    else -> 10_000
+}
+
+@AndroidXOptIn(UnstableApi::class)
+private class LiveLoadControl : DefaultLoadControl(
+    DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE),
+    20_000, 50_000, liveStartupMs(true, false), liveStartupMs(true, true), C.LENGTH_UNSET, true, 0, false,
+) {
+    private val period = Timeline.Period()
+    private val window = Timeline.Window()
+
+    override fun shouldStartPlayback(parameters: LoadControl.Parameters): Boolean {
+        val timeline = parameters.timeline
+        val liveWindow = !timeline.isEmpty &&
+            timeline.getWindow(timeline.getPeriodByUid(parameters.mediaPeriodId.periodUid, period).windowIndex, window).isLive
+        return parameters.bufferedDurationUs >= liveStartupMs(liveWindow, parameters.rebuffering) * 1_000L
+    }
+}
+
+@AndroidXOptIn(UnstableApi::class)
+internal class LivePlayback(private val host: MainActivity) {
+    private lateinit var player: ExoPlayer
+    val presentation = LivePresentation()
+    var channel by mutableStateOf<Channel?>(null)
+        private set
+    private val index = mutableIntStateOf(0)
+    private var previousUrl: String? = null
+    private val overlayTick = mutableIntStateOf(0)
+    private val showList = mutableStateOf(false)
+    private val look get() = host.look.value
+    private val window get() = host.window
+    private val lifecycleScope get() = host.lifecycleScope
+    private fun allowed(ch: Channel) = host.showAdult || !isAdultGroup(ch.group)
+    fun showPrevious() {
+        val target = previousUrl ?: host.lastChannelUrl()
+        Repo.channels.firstOrNull { it.url == target && allowed(it) }?.let { play(it, preview = false) }
+    }
+    private val error = mutableStateOf<String?>(null)
+    private val typed = mutableStateOf("")
+    private val commitTyped = Runnable {
+        val i = findByNumber(Repo.channels, typed.value)
+        if (i >= 0 && allowed(Repo.channels[i])) tune(i) else error.value = "No channel ${typed.value}"
+        typed.value = ""
+    }
+    private val buffering = mutableStateOf(true)
+    private val retries = LiveRetryBudget()
+    private var relistJob: Job? = null
+    private var relisted = false
+    private val audioRecovery = LiveAudioRecovery()
+    private var gameBackupJob: Job? = null
+    private var gameBackups = ArrayDeque<String>()
+    private var audioDecoder: String? = null
+    private val playedOnce = mutableStateOf(false)
+    private val recovery = Handler(Looper.getMainLooper())
+    private var foreground = false
+    private var liveUrl: String? = null
+    private var qualityRequest: ChannelSourceRequest? = null
+    private var qualityJob: Job? = null
+    private var quality = ""
+    private var previousQuality = ""
+    private var tryingAdaptive = false
+    private val struggle = LiveStruggle()
+    private var bufferingSince: Long? = null
+    private val tryRaw = Runnable {
+        if (foreground && player.isPlaying) {
+            quality = ""
+            previousQuality = ""
+            struggle.clear()
+            liveUrl?.let { loadStream(it, 0L) }
+        }
+    }
+    private val resetRetries = Runnable { retries.reset() }
+    private val reconnect = Runnable {
+        if (foreground) reconnectStream()
+    }
+    private val stallCheck = Runnable {
+        if (player.playbackState == Player.STATE_BUFFERING) scheduleReconnect("This channel isn't responding. Try another.")
+    }
+
+    private fun scheduleReconnect(message: String) {
+        if (!foreground) return
+        recovery.removeCallbacks(stallCheck)
+        recovery.removeCallbacks(resetRetries)
+        recovery.removeCallbacks(reconnect)
+        recovery.removeCallbacks(tryRaw)
+        val now = SystemClock.elapsedRealtime()
+        bufferingSince?.let { struggle.buffered(now, now - it) }
+        bufferingSince = null
+        struggle.reconnected(now)
+        if (!retries.take()) {
+            if (tryGameBackup()) return
+            error.value = message
+            return
+        }
+        error.value = "Reconnecting…"
+        recovery.postDelayed(reconnect, 1_000L)
+    }
+
+    private fun tryGameBackup(): Boolean {
+        while (gameBackups.isNotEmpty()) {
+            val url = gameBackups.removeFirst()
+            val target = Repo.channels.indexOfFirst { it.url == url && allowed(it) }
+            if (target < 0 || url == channel?.url) continue
+            tune(target, gameFailover = true)
+            error.value = "Feed lost · switched to ${channel?.name}"
+            return true
+        }
+        return false
+    }
+
+    private fun reconnectStream(force: Boolean = true) {
+        val url = liveUrl ?: return
+        val request = qualityRequest
+        val from = quality
+        if (request == null || !struggle.needsHelp(SystemClock.elapsedRealtime())) {
+            if (force) loadStream(qualityStream(url, request, from), 0L, from.isNotEmpty())
+            return
+        }
+        qualityJob?.cancel()
+        qualityJob = lifecycleScope.launch {
+            val next = withContext(Dispatchers.IO) {
+                runCatching {
+                    org.json.JSONObject(httpGet(request.qualityUrl(from), 2_000)).optString("quality")
+                        .takeIf { it in listOf("1080p", "720p", "480p") }
+                }.getOrNull()
+            }
+            if (!foreground || liveUrl != url) return@launch
+            if (next != null && next != from) {
+                previousQuality = from
+                quality = next
+                struggle.clear()
+                retries.reset()
+                tryingAdaptive = true
+                loadStream(request.adaptiveUrl(url, next, from), 0L, true)
+            } else if (force && player.playbackState != Player.STATE_READY) {
+                loadStream(qualityStream(url, request, from), 0L, from.isNotEmpty())
+            }
+        }
+    }
+
+    private fun qualityStream(url: String, request: ChannelSourceRequest?, profile: String): String =
+        if (profile.isEmpty() || request == null) url else request.adaptiveUrl(url, profile, previousQuality)
+
+    private fun createPlayer() {
+        player = ExoPlayer.Builder(host)
+            .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(slowStartHttp()))
+            .setLoadControl(LiveLoadControl())
+            .build()
+        player.setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true)
+        player.addAnalyticsListener(object : AnalyticsListener {
+            override fun onAudioDecoderInitialized(
+                eventTime: AnalyticsListener.EventTime, decoderName: String,
+                initializedTimestampMs: Long, initializationDurationMs: Long,
+            ) {
+                audioDecoder = decoderName
+            }
+
+            override fun onAudioSinkError(eventTime: AnalyticsListener.EventTime, audioSinkError: Exception) {
+                if (!foreground || !player.playWhenReady || eventTime.mediaPeriodId == null ||
+                    eventTime.mediaPeriodId != eventTime.currentMediaPeriodId) return
+                val item = player.currentMediaItem ?: return
+                val media = item.localConfiguration ?: return
+                if (!audioRecovery.shouldReconnect(SystemClock.elapsedRealtime(), audioSinkError) || !retries.take()) return
+                val decoder = audioDecoder ?: "unknown"
+                recovery.post {
+                    if (!foreground || !player.playWhenReady || player.currentMediaItem !== item) return@post
+                    qualityJob?.cancel()
+                    Log.w("LiveTV", "Reconnecting after repeated live audio timestamp discontinuities (decoder: $decoder)")
+                    error.value = "Reconnecting…"
+                    loadStream(media.uri.toString(), 0L, media.mimeType == MimeTypes.APPLICATION_M3U8)
+                }
+            }
+        })
+        player.addListener(object : Player.Listener {
+            override fun onPlaybackStateChanged(state: Int) {
+                buffering.value = state == Player.STATE_BUFFERING
+                recovery.removeCallbacks(stallCheck)
+                recovery.removeCallbacks(resetRetries)
+                if (!foreground) return
+                when (state) {
+                    Player.STATE_BUFFERING -> {
+                        recovery.removeCallbacks(tryRaw)
+                        bufferingSince = SystemClock.elapsedRealtime()
+                        recovery.postDelayed(stallCheck, LIVE_STALL_MS)
+                    }
+                    Player.STATE_READY -> {
+                        tryingAdaptive = false
+                        val now = SystemClock.elapsedRealtime()
+                        bufferingSince?.let { struggle.buffered(now, now - it) }
+                        bufferingSince = null
+                        if (struggle.needsHelp(now) && qualityRequest != null) {
+                            recovery.removeCallbacks(reconnect)
+                            reconnectStream(force = false)
+                        }
+                        recovery.removeCallbacks(reconnect)
+                        recovery.postDelayed(resetRetries, 30_000L)
+                        error.value = null
+                        playedOnce.value = true
+                    }
+                    Player.STATE_ENDED -> scheduleReconnect("This channel stopped. Try another.")
+                }
+            }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                recovery.removeCallbacks(tryRaw)
+                if (foreground && isPlaying && quality.isNotEmpty()) recovery.postDelayed(tryRaw, 600_000L)
+            }
+            override fun onPlayerError(e: PlaybackException) {
+                if (tryingAdaptive) {
+                    tryingAdaptive = false
+                    quality = ""
+                    previousQuality = ""
+                    recovery.post { if (foreground) liveUrl?.let { loadStream(it, 0L) } }
+                    return
+                }
+                val message = playbackPolicyMessage(e)
+                if ((e.cause as? HttpDataSource.InvalidResponseCodeException)?.responseCode == 404 &&
+                    !relisted && foreground && channel != null && liveUrl == channel?.url) {
+                    relisted = true
+                    val current = channel ?: return
+                    error.value = "Updating channel list…"
+                    relistJob = lifecycleScope.launch {
+                        val list = host.refreshLiveLineup().orEmpty()
+                        if (!foreground || channel !== current) return@launch
+                        val target = list.firstOrNull { it.name == current.name && it.group == current.group && allowed(it) }
+                            ?: list.firstOrNull { it.name == current.name && it.number == current.number && allowed(it) }
+                        if (target != null && target.url != current.url) {
+                            relistJob = null
+                            tune(target.index, gameFailover = true)
+                            relisted = true
+                        } else scheduleReconnect("Stream unavailable (${e.errorCodeName})")
+                    }
+                } else if (message == null) scheduleReconnect("Stream unavailable (${e.errorCodeName})")
+                else {
+                    recovery.removeCallbacksAndMessages(null)
+                    error.value = message
+                }
+            }
+        })
+    }
+
+    fun play(ch: Channel, preview: Boolean, startAt: Long = 0L, sourceUrl: String? = null, game: Game? = null) {
+        if (!allowed(ch)) return
+        val target = Repo.channels.indexOfFirst { it.url == ch.url }
+        if (target < 0) return
+        if (presentation.select(ch.url, sourceUrl ?: ch.url, preview, startAt > 0L)) {
+            tune(target, sourceUrl, startAt)
+        } else overlayTick.intValue++
+        if (game != null) {
+            gameBackupJob?.cancel()
+            gameBackups.clear()
+            gameBackupJob = lifecycleScope.launch {
+                gameBackups = ArrayDeque(host.gameStreamCandidates(game).map { it.channel.url }.distinct().filterNot { it == ch.url })
+            }
+        }
+    }
+
+    private fun tune(i: Int, sourceUrl: String? = null, startAt: Long = 0L, gameFailover: Boolean = false) {
+        val list = Repo.channels
+        if (list.isEmpty()) return
+        fun wrap(x: Int) = ((x % list.size) + list.size) % list.size
+        var target = wrap(i)
+        if (!host.showAdult) {
+            val dir = if (i < index.intValue) -1 else 1
+            var n = 0
+            while (!allowed(list[target]) && n++ < list.size) target = wrap(target + dir)
+            if (!allowed(list[target])) return
+        }
+        channel?.url?.takeIf { it != list[target].url }?.let { previousUrl = it }
+        if (!gameFailover) {
+            gameBackupJob?.cancel()
+            gameBackups.clear()
+        }
+        relistJob?.cancel()
+        relistJob = null
+        relisted = false
+        retries.reset()
+        audioRecovery.reset()
+        playedOnce.value = false
+        index.intValue = target
+        channel = list[target]
+        error.value = null
+        host.recordLiveTune(list[target])
+        val selectedUrl = sourceUrl ?: list[target].url
+        presentation.tuned(list[target].url, selectedUrl)
+        qualityJob?.cancel()
+        qualityRequest = list[target].sourceRequest()
+        quality = ""
+        previousQuality = ""
+        tryingAdaptive = false
+        struggle.clear()
+        liveUrl = selectedUrl
+        if (!::player.isInitialized) createPlayer()
+        if (foreground) window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        loadStream(selectedUrl, startAt - System.currentTimeMillis())
+        overlayTick.intValue++
+    }
+
+    private fun loadStream(url: String, wait: Long, hls: Boolean = false) {
+        recovery.removeCallbacksAndMessages(null)
+        bufferingSince = null
+        audioRecovery.clearWindow()
+        audioDecoder = null
+        player.stop()
+        player.setMediaItem(MediaItem.Builder().setUri(url).setMimeType(if (hls) MimeTypes.APPLICATION_M3U8 else null)
+            .setLiveConfiguration(MediaItem.LiveConfiguration.Builder()
+                .setTargetOffsetMs(11_000).setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build())
+            .build())
+        player.prepare()
+        if (wait in 1..15_000) {
+            player.playWhenReady = false
+            recovery.postDelayed({ player.playWhenReady = true }, wait)
+        } else player.playWhenReady = true
+    }
+
+    fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (showList.value || event.action != KeyEvent.ACTION_DOWN) return false
+        if (event.keyCode in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9) {
+            typed.value = (typed.value + (event.keyCode - KeyEvent.KEYCODE_0)).takeLast(5)
+            window.decorView.removeCallbacks(commitTyped)
+            window.decorView.postDelayed(commitTyped, 1_800)
+            return true
+        }
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> { tune(currentIndex() - 1); return true }
+            KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> { tune(currentIndex() + 1); return true }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_INFO -> { overlayTick.intValue++; return true }
+            KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_GUIDE, KeyEvent.KEYCODE_MENU -> { showList.value = true; return true }
+            KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_LAST_CHANNEL -> {
+                Repo.channels.indexOfFirst { it.url == previousUrl && allowed(it) }.takeIf { it >= 0 }?.let { tune(it) }
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun currentIndex() = Repo.channels.indexOfFirst { it.url == channel?.url }.takeIf { it >= 0 } ?: index.intValue
+
+    fun onStop() {
+        foreground = false
+        suspendPlayback()
+    }
+
+    private fun suspendPlayback() {
+        qualityJob?.cancel()
+        recovery.removeCallbacksAndMessages(null)
+        window.decorView.removeCallbacks(commitTyped)
+        typed.value = ""
+        if (::player.isInitialized) player.stop()
+        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        Glance.writePlaying(host, null)
+    }
+
+    fun onStart() {
+        foreground = true
+        val url = liveUrl ?: return
+        val ch = channel ?: return
+        if (!allowed(ch)) { close(); return }
+        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        Glance.writePlaying(host, ch.takeUnless { isAdultGroup(it.group) }, look.channelNumbers)
+        retries.reset()
+        audioRecovery.reset()
+        quality = ""
+        previousQuality = ""
+        tryingAdaptive = false
+        struggle.clear()
+        loadStream(url, 0L)
+    }
+
+    fun close() {
+        if (channel == null) return
+        presentation.clear()
+        liveUrl = null
+        channel = null
+        showList.value = false
+        previousUrl = null
+        gameBackupJob?.cancel()
+        gameBackups.clear()
+        suspendPlayback()
+    }
+
+    fun release() {
+        relistJob?.cancel()
+        recovery.removeCallbacksAndMessages(null)
+        window.decorView.removeCallbacks(commitTyped)
+        if (::player.isInitialized) player.release()
+    }
+
+    @Composable
+    fun Video(modifier: Modifier) {
+        AndroidView(
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    useController = false
+                    resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                    setKeepContentOnPlayerReset(false)
+                    setShutterBackgroundColor(android.graphics.Color.BLACK)
+                    player = this@LivePlayback.player
+                    isFocusable = false
+                }
+            },
+            modifier = modifier.background(Color.Black),
+            onReset = null,
+            onRelease = { it.player = null },
+        )
+    }
+
+    @Composable
+    fun Status(modifier: Modifier) {
+        if (buffering.value || error.value != null) Text(
+            error.value ?: if (playedOnce.value) "Buffering…" else "Tuning…", color = Color.White, fontSize = 20.sp,
+            modifier = modifier.clip(RoundedCornerShape(12.dp)).background(Color(0x99000000)).padding(horizontal = 22.dp, vertical = 12.dp),
+        )
+    }
+
+    @Composable
+    fun FullscreenControls() {
+        val ch = channel ?: return
+        var overlay by remember { mutableStateOf(true) }
+        val tick = overlayTick.intValue
+        LaunchedEffect(tick) { overlay = true; delay(5_000); overlay = false }
+        BackHandler(enabled = showList.value) { showList.value = false }
+
+        Box(Modifier.fillMaxSize()) {
+            Status(Modifier.align(Alignment.Center))
+
+            if (typed.value.isNotEmpty()) {
+                Text(
+                    typed.value, color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.align(Alignment.TopEnd).padding(40.dp).clip(RoundedCornerShape(14.dp)).background(Color(0xAA000000)).padding(horizontal = 24.dp, vertical = 10.dp),
+                )
+            }
+
+            val tickerMode = host.ticker.intValue
+            if (tickerMode > 0 && !showList.value) ScoreBar(host.games.value, tickerMode, Modifier.align(Alignment.TopCenter).padding(top = 24.dp))
+
+            AnimatedVisibility(overlay && !showList.value, enter = fadeIn(), exit = fadeOut(), modifier = Modifier.align(Alignment.BottomCenter)) {
+                InfoBar(ch)
+            }
+
+            AnimatedVisibility(showList.value, enter = slideInHorizontally { -it } + fadeIn(), exit = slideOutHorizontally { -it } + fadeOut()) {
+                ChannelList()
+            }
+        }
+    }
+
+    @Composable
+    private fun ScoreBar(all: List<Game>, mode: Int, modifier: Modifier) {
+        val favs = Repo.favTeams
+        val live = all.filter { it.state == "in" && (mode == 2 || isFavGame(it, favs)) }.sortedByDescending { isFavGame(it, favs) }
+        if (live.isEmpty()) return
+        val perPage = 4
+        val pages = (live.size + perPage - 1) / perPage
+        var i by remember { mutableIntStateOf(0) }
+        LaunchedEffect(pages) { while (true) { delay(10_000); i++ } }
+        val page = i % pages
+        Row(
+            modifier.clip(RoundedCornerShape(50)).background(Color(0xB3000000)).padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            live.drop(page * perPage).take(perPage).forEachIndexed { n, g ->
+                if (n > 0) Box(Modifier.padding(horizontal = 14.dp).size(width = 1.dp, height = 18.dp).background(Color(0x40FFFFFF)))
+                listOf(g.away, g.home).forEachIndexed { k, t ->
+                    if (k == 1) Spacer(Modifier.width(8.dp))
+                    AsyncImage(t.logo, null, Modifier.size(18.dp))
+                    val fav = t.abbr.uppercase() in favs
+                    Text(" ${t.abbr} ", color = if (fav) Color.White else Color(0xCCFFFFFF), fontSize = 13.sp, fontWeight = if (fav) FontWeight.Bold else FontWeight.Medium)
+                    Text(t.score, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                }
+                Text("  ${g.detail}", color = Palette.sub, fontSize = 12.sp, maxLines = 1)
+            }
+            if (pages > 1) Text("   ${page + 1}/$pages", color = Color(0x66FFFFFF), fontSize = 11.sp)
+        }
+    }
+
+    @Composable
+    private fun InfoBar(ch: Channel) {
+        val (now, next) = nowNext(Repo.epg[ch.tvgId])
+        val fmt = DateTimeFormatter.ofPattern("h:mm a")
+        fun t(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(fmt)
+        Column(
+            Modifier.fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xE6000000))))
+                .padding(start = 56.dp, end = 56.dp, top = 80.dp, bottom = 40.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (ch.logo.isNotBlank()) {
+                    AsyncImage(ch.logo, null, Modifier.size(width = 96.dp, height = 56.dp), contentScale = ContentScale.Fit)
+                    Spacer(Modifier.width(18.dp))
+                }
+                if (look.channelNumbers && ch.number.isNotBlank()) Text(ch.number, color = Palette.sub, fontSize = 28.sp, modifier = Modifier.padding(end = 14.dp))
+                Text(ch.name, color = Color.White, fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
+            }
+            if (now != null) {
+                Spacer(Modifier.height(10.dp))
+                Text("${t(now.start)} – ${t(now.stop)}   ${now.title}", color = Color.White, fontSize = 20.sp)
+                val frac = ((System.currentTimeMillis() - now.start).toFloat() / (now.stop - now.start).coerceAtLeast(1)).coerceIn(0f, 1f)
+                Box(Modifier.padding(vertical = 8.dp).width(520.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x33FFFFFF))) {
+                    Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(Palette.live))
+                }
+                if (now.desc.isNotBlank()) Text(now.desc, color = Palette.sub, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 900.dp))
+            }
+            if (next != null) Text("Next  ${t(next.start)}   ${next.title}", color = Palette.sub, fontSize = 16.sp, modifier = Modifier.padding(top = 6.dp))
+            Text("▲▼ channel   0–9 go to number   ◀ channel list   ▶ last channel   OK info   Back guide", color = Color(0x66FFFFFF), fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp))
+        }
+    }
+
+    @Composable
+    private fun ChannelList() {
+        val list = Repo.channels
+        val selected = currentIndex()
+        val state = rememberLazyListState(initialFirstVisibleItemIndex = (selected - 4).coerceAtLeast(0))
+        val focus = remember { FocusRequester() }
+        LaunchedEffect(Unit) { delay(50); runCatching { focus.requestFocus() } }
+        LazyColumn(
+            state = state,
+            modifier = Modifier.width(460.dp).fillMaxHeight().background(Color(0xEE0B0D12)),
+            contentPadding = PaddingValues(vertical = 32.dp, horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            val shown = list.withIndex().filter { allowed(it.value) }
+            items(shown, key = { it.value.index }) { (i, c) ->
+                val (now, _) = nowNext(Repo.epg[c.tvgId])
+                Surface(
+                    onClick = { showList.value = false; tune(i) },
+                    modifier = Modifier.fillMaxWidth().then(if (i == selected) Modifier.focusRequester(focus) else Modifier),
+                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                    colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Palette.cardFocused),
+                ) {
+                    Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (look.channelNumbers) Text(c.number.ifBlank { "${i + 1}" }, color = Palette.sub, fontSize = 15.sp, modifier = Modifier.width(52.dp))
+                        Column {
+                            Text(c.name, color = if (i == selected) Palette.live else Color.White, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (now != null) Text(now.title, color = Palette.sub, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+internal class LiveRetryBudget {
+    private var used = 0
+
+    fun take(): Boolean {
+        if (used >= 3) return false
+        used++
+        return true
+    }
+
+    fun reset() { used = 0 }
+}
+
+internal class LivePresentation {
+    enum class Mode { Closed, Preview, Fullscreen }
+
+    var mode by mutableStateOf(Mode.Closed)
+        private set
+    private var channelUrl: String? = null
+    private var streamUrl: String? = null
+
+    fun select(channel: String, stream: String, preview: Boolean, scheduled: Boolean = false): Boolean {
+        val sameChannel = channel == channelUrl
+        val reuse = sameChannel && (preview || stream == streamUrl) && !scheduled
+        mode = if (preview && !reuse) Mode.Preview else Mode.Fullscreen
+        return !reuse
+    }
+
+    fun tuned(channel: String, stream: String) {
+        channelUrl = channel
+        streamUrl = stream
+    }
+
+    fun showGuide() {
+        if (mode == Mode.Fullscreen) mode = Mode.Preview
+    }
+
+    fun showFullscreen() {
+        if (mode == Mode.Preview) mode = Mode.Fullscreen
+    }
+
+    fun clear() {
+        mode = Mode.Closed
+        channelUrl = null
+        streamUrl = null
+    }
+}
+
+@AndroidXOptIn(UnstableApi::class)
+internal class LiveAudioRecovery {
+    private val errors = ArrayDeque<Long>()
+    private var retryAfter = 0L
+
+    fun shouldReconnect(now: Long, error: Exception): Boolean {
+        if (error !is AudioSink.UnexpectedDiscontinuityException || now < retryAfter) return false
+        while (errors.firstOrNull()?.let { now - it > 5_000 } == true) errors.removeFirst()
+        errors.addLast(now)
+        if (errors.size < 3) return false
+        clearWindow()
+        retryAfter = now + 15_000
+        return true
+    }
+
+    fun clearWindow() = errors.clear()
+
+    fun reset() {
+        clearWindow()
+        retryAfter = 0L
+    }
+}
