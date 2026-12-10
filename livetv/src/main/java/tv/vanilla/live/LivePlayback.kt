@@ -48,7 +48,6 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.LoadControl
 import androidx.media3.exoplayer.analytics.AnalyticsListener
-import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.upstream.DefaultAllocator
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -63,8 +62,6 @@ import kotlinx.coroutines.withContext
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-
-private const val LIVE_STALL_MS = 20_000L
 
 internal fun liveStartupMs(liveWindow: Boolean, rebuffering: Boolean): Int = when {
     rebuffering -> 5_000
@@ -91,6 +88,7 @@ private class LiveLoadControl : DefaultLoadControl(
 @AndroidXOptIn(UnstableApi::class)
 internal class LivePlayback(private val host: MainActivity) {
     private lateinit var player: ExoPlayer
+    private var videoView: PlayerView? = null
     val presentation = LivePresentation()
     var channel by mutableStateOf<Channel?>(null)
         private set
@@ -131,6 +129,7 @@ internal class LivePlayback(private val host: MainActivity) {
     private var previousQuality = ""
     private var tryingAdaptive = false
     private val struggle = LiveStruggle()
+    private val stallWatchdog = LiveStallWatchdog()
     private var bufferingSince: Long? = null
     private val tryRaw = Runnable {
         if (foreground && player.isPlaying) {
@@ -144,13 +143,37 @@ internal class LivePlayback(private val host: MainActivity) {
     private val reconnect = Runnable {
         if (foreground) reconnectStream()
     }
-    private val stallCheck = Runnable {
-        if (player.playbackState == Player.STATE_BUFFERING) scheduleReconnect("This channel isn't responding. Try another.")
+    private val stallCheck = object : Runnable {
+        override fun run() {
+            if (!canCheckStall()) return
+            val ready = player.playbackState == Player.STATE_READY
+            val frames = if (videoView?.isAttachedToWindow == true && player.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) {
+                player.videoDecoderCounters?.let {
+                    it.ensureUpdated()
+                    it.renderedOutputBufferCount
+                } ?: 0
+            } else null
+            if (stallWatchdog.sample(SystemClock.elapsedRealtime(), ready, player.currentPosition, frames)) {
+                scheduleReconnect("This channel isn't responding. Try another.")
+            } else {
+                recovery.postDelayed(this, 1_000L)
+            }
+        }
+    }
+
+    private fun canCheckStall() = foreground && player.playWhenReady &&
+        player.playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_NONE &&
+        (player.playbackState == Player.STATE_READY || player.playbackState == Player.STATE_BUFFERING)
+
+    private fun updateStallCheck() {
+        recovery.removeCallbacks(stallCheck)
+        if (canCheckStall()) recovery.post(stallCheck) else stallWatchdog.reset()
     }
 
     private fun scheduleReconnect(message: String) {
         if (!foreground) return
         recovery.removeCallbacks(stallCheck)
+        stallWatchdog.reset()
         recovery.removeCallbacks(resetRetries)
         recovery.removeCallbacks(reconnect)
         recovery.removeCallbacks(tryRaw)
@@ -203,7 +226,7 @@ internal class LivePlayback(private val host: MainActivity) {
                 retries.reset()
                 tryingAdaptive = true
                 loadStream(request.adaptiveUrl(url, next, from), 0L, true)
-            } else if (force && player.playbackState != Player.STATE_READY) {
+            } else if (force) {
                 loadStream(qualityStream(url, request, from), 0L, from.isNotEmpty())
             }
         }
@@ -231,12 +254,12 @@ internal class LivePlayback(private val host: MainActivity) {
                     eventTime.mediaPeriodId != eventTime.currentMediaPeriodId) return
                 val item = player.currentMediaItem ?: return
                 val media = item.localConfiguration ?: return
-                if (!audioRecovery.shouldReconnect(SystemClock.elapsedRealtime(), audioSinkError) || !retries.take()) return
+                if (!audioRecovery.shouldReconnect(SystemClock.elapsedRealtime()) || !retries.take()) return
                 val decoder = audioDecoder ?: "unknown"
                 recovery.post {
                     if (!foreground || !player.playWhenReady || player.currentMediaItem !== item) return@post
                     qualityJob?.cancel()
-                    Log.w("LiveTV", "Reconnecting after repeated live audio timestamp discontinuities (decoder: $decoder)")
+                    Log.w("LiveTV", "Reconnecting after live audio sink error: ${audioSinkError.javaClass.simpleName} (decoder: $decoder)")
                     error.value = "Reconnecting…"
                     loadStream(media.uri.toString(), 0L, media.mimeType == MimeTypes.APPLICATION_M3U8)
                 }
@@ -245,14 +268,12 @@ internal class LivePlayback(private val host: MainActivity) {
         player.addListener(object : Player.Listener {
             override fun onPlaybackStateChanged(state: Int) {
                 buffering.value = state == Player.STATE_BUFFERING
-                recovery.removeCallbacks(stallCheck)
                 recovery.removeCallbacks(resetRetries)
                 if (!foreground) return
                 when (state) {
                     Player.STATE_BUFFERING -> {
                         recovery.removeCallbacks(tryRaw)
                         bufferingSince = SystemClock.elapsedRealtime()
-                        recovery.postDelayed(stallCheck, LIVE_STALL_MS)
                     }
                     Player.STATE_READY -> {
                         tryingAdaptive = false
@@ -270,7 +291,10 @@ internal class LivePlayback(private val host: MainActivity) {
                     }
                     Player.STATE_ENDED -> scheduleReconnect("This channel stopped. Try another.")
                 }
+                updateStallCheck()
             }
+            override fun onPlayWhenReadyChanged(playWhenReady: Boolean, reason: Int) = updateStallCheck()
+            override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) = updateStallCheck()
             override fun onIsPlayingChanged(isPlaying: Boolean) {
                 recovery.removeCallbacks(tryRaw)
                 if (foreground && isPlaying && quality.isNotEmpty()) recovery.postDelayed(tryRaw, 600_000L)
@@ -368,8 +392,8 @@ internal class LivePlayback(private val host: MainActivity) {
 
     private fun loadStream(url: String, wait: Long, hls: Boolean = false) {
         recovery.removeCallbacksAndMessages(null)
+        stallWatchdog.reset()
         bufferingSince = null
-        audioRecovery.clearWindow()
         audioDecoder = null
         player.stop()
         player.setMediaItem(MediaItem.Builder().setUri(url).setMimeType(if (hls) MimeTypes.APPLICATION_M3U8 else null)
@@ -414,6 +438,7 @@ internal class LivePlayback(private val host: MainActivity) {
     private fun suspendPlayback() {
         qualityJob?.cancel()
         recovery.removeCallbacksAndMessages(null)
+        stallWatchdog.reset()
         window.decorView.removeCallbacks(commitTyped)
         typed.value = ""
         if (::player.isInitialized) player.stop()
@@ -467,11 +492,15 @@ internal class LivePlayback(private val host: MainActivity) {
                     setShutterBackgroundColor(android.graphics.Color.BLACK)
                     player = this@LivePlayback.player
                     isFocusable = false
+                    videoView = this
                 }
             },
             modifier = modifier.background(Color.Black),
             onReset = null,
-            onRelease = { it.player = null },
+            onRelease = {
+                if (videoView === it) videoView = null
+                it.player = null
+            },
         )
     }
 
@@ -622,6 +651,32 @@ internal class LiveRetryBudget {
     fun reset() { used = 0 }
 }
 
+internal class LiveStallWatchdog {
+    private var position: Long? = null
+    private var videoFrames: Int? = null
+    private var positionProgressAt = 0L
+    private var videoProgressAt = 0L
+    private var started = false
+
+    fun sample(now: Long, ready: Boolean, currentPosition: Long, renderedFrames: Int?): Boolean {
+        val firstReady = ready && !started
+        if (ready) started = true
+        val previousPosition = position
+        if (firstReady || previousPosition == null || currentPosition > previousPosition) positionProgressAt = now
+        if (firstReady || renderedFrames != videoFrames) videoProgressAt = now
+        position = currentPosition
+        videoFrames = renderedFrames
+        val timeout = if (started) 10_000L else 20_000L
+        return now - positionProgressAt >= timeout || (renderedFrames != null && now - videoProgressAt >= timeout)
+    }
+
+    fun reset() {
+        position = null
+        videoFrames = null
+        started = false
+    }
+}
+
 internal class LivePresentation {
     enum class Mode { Closed, Preview, Fullscreen }
 
@@ -657,25 +712,16 @@ internal class LivePresentation {
     }
 }
 
-@AndroidXOptIn(UnstableApi::class)
 internal class LiveAudioRecovery {
-    private val errors = ArrayDeque<Long>()
     private var retryAfter = 0L
 
-    fun shouldReconnect(now: Long, error: Exception): Boolean {
-        if (error !is AudioSink.UnexpectedDiscontinuityException || now < retryAfter) return false
-        while (errors.firstOrNull()?.let { now - it > 5_000 } == true) errors.removeFirst()
-        errors.addLast(now)
-        if (errors.size < 3) return false
-        clearWindow()
+    fun shouldReconnect(now: Long): Boolean {
+        if (now < retryAfter) return false
         retryAfter = now + 15_000
         return true
     }
 
-    fun clearWindow() = errors.clear()
-
     fun reset() {
-        clearWindow()
         retryAfter = 0L
     }
 }
