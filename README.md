@@ -20,4 +20,8 @@ Use JDK 17 and Android SDK Platform 34. Set `ANDROID_HOME` or set `sdk.dir` in y
 
 The APK is built under `livetv/build/outputs/apk/release/`. TumbleTV retains the package ID `tv.vanilla.live`; upgrades of existing installs must be signed with the same key. For a custom release key, create an untracked `keystore.properties` with `storeFile`, `storePassword`, `keyAlias`, and `keyPassword`. Without it, the build uses the local debug signing key.
 
+## Releases
+
+Tagged releases are built by `.github/workflows/release.yml` and signed with the maintainer-held release key stored in GitHub Actions secrets. Always use the same signing key for future releases: Android refuses to upgrade an existing install signed by another key, and changing keys requires uninstalling the app first.
+
 The [TV banner](livetv/src/main/res/drawable-xhdpi/banner.png) and [launcher icon](livetv/src/main/res/mipmap-xxxhdpi/ic_launcher.png) use the supplied TumbleTV artwork.
