@@ -38,8 +38,10 @@ class GroupOrderingTest {
     @Test fun localVariantsSupportLegacyAndHierarchicalNames() {
         assertTrue(isLocalVariantGroup("Locals — Illinois"))
         assertTrue(isLocalVariantGroup("US Locals / IL / CBS"))
+        assertTrue(isLocalVariantGroup("ChanMesh · US Locals / IL / CBS"))
         assertFalse(isLocalVariantGroup("Locals"))
         assertEquals("Illinois", localGroupState("Locals — Illinois"))
         assertEquals("IL", localGroupState("US Locals / IL / CBS"))
+        assertEquals("IL", localGroupState("ChanMesh · US Locals / IL / CBS"))
     }
 }

@@ -767,12 +767,20 @@ private val LOCAL_NETWORKS = listOf("ABC", "CBS", "NBC", "FOX", "PBS", "CW", "My
 private val LOCAL_NET_RE = Regex(""":\s*(ABC|CBS|NBC|FOX|PBS|CW|My|IND)\b""")
 
 /** Detailed locals groups collapse into one national chip while retaining their state filters. */
-fun isLocalVariantGroup(group: String) = group.startsWith(LOCALS_PREFIX) || group.startsWith(CHANMESH_LOCALS_PREFIX)
+private fun unprefixedGroup(group: String) = group.substringAfterLast(" · ")
 
-fun localGroupState(group: String): String? = when {
-    group.startsWith(LOCALS_PREFIX) -> group.removePrefix(LOCALS_PREFIX)
-    group.startsWith(CHANMESH_LOCALS_PREFIX) -> group.removePrefix(CHANMESH_LOCALS_PREFIX).substringBefore('/').trim()
-    else -> null
+fun isLocalVariantGroup(group: String): Boolean {
+    val bare = unprefixedGroup(group)
+    return bare.startsWith(LOCALS_PREFIX) || bare.startsWith(CHANMESH_LOCALS_PREFIX)
+}
+
+fun localGroupState(group: String): String? {
+    val bare = unprefixedGroup(group)
+    return when {
+        bare.startsWith(LOCALS_PREFIX) -> bare.removePrefix(LOCALS_PREFIX)
+        bare.startsWith(CHANMESH_LOCALS_PREFIX) -> bare.removePrefix(CHANMESH_LOCALS_PREFIX).substringBefore('/').trim()
+        else -> null
+    }
 }
 
 /** Network of a Locals National channel, from names like "Peoria: CBS 31 WMBD". */
