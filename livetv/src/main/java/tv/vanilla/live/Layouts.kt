@@ -57,7 +57,8 @@ fun RiverTab(a: MainActivity, c: LiveConfig?, accent: Color) {
     val favs = a.favorites.value
     val tick = minuteTick()
     val guideTime = remember(tick) { System.currentTimeMillis() }
-    val rows = remember(chans, guide, favs, tick, a.profile.value) {
+    val liveGames = a.games.value.any { it.state == "in" }
+    val rows = remember(chans, guide, favs, tick, a.profile.value, a.sportsOrder.intValue, liveGames) {
         val now = System.currentTimeMillis()
         val placeholder = Regex("""off ?air|no program|no info|no event|scoreboard final""", RegexOption.IGNORE_CASE)
         val airing = chans.mapNotNull { ch -> guide[ch.tvgId]?.let { nowNext(it) }?.first?.takeIf { !placeholder.containsMatchIn(it.title) }?.let { ch to it } }
@@ -94,7 +95,8 @@ fun SurfTab(a: MainActivity, c: LiveConfig?, accent: Color) {
     val guide = a.epg.value
     val favs = a.favorites.value
     val tick = minuteTick()
-    val groups = remember(chans, favs, a.profile.value) { (if (favs.isNotEmpty()) listOf("★ Favorites") else emptyList()) + orderedGroups(a, c, chans) }
+    val liveGames = a.games.value.any { it.state == "in" }
+    val groups = remember(chans, favs, a.profile.value, a.sportsOrder.intValue, liveGames) { (if (favs.isNotEmpty()) listOf("★ Favorites") else emptyList()) + orderedGroups(a, c, chans) }
     var gi by rememberSaveable { mutableIntStateOf(0) }
     var ci by rememberSaveable { mutableIntStateOf(0) }
     val group = groups.getOrNull(gi.coerceIn(0, (groups.size - 1).coerceAtLeast(0)))
