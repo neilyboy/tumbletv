@@ -6,7 +6,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.time.Instant
 
-/** Dispatcharr's DVR, reached with the API key the setup app sends. */
+/** A Dispatcharr-compatible server DVR, used only when the setup configuration supplies its URL and API key. */
 data class Dvr(val base: String, val key: String) {
     data class Item(val id: Int, val title: String, val channel: String, val start: Long, val stop: Long, val status: String, val file: String = "")
 
@@ -21,7 +21,7 @@ data class Dvr(val base: String, val key: String) {
         try {
             val code = c.responseCode
             val text = (if (code < 400) c.inputStream else c.errorStream)?.bufferedReader()?.use { it.readText() } ?: ""
-            if (code >= 300) error("Dispatcharr said $code ${text.take(100)}")
+            if (code >= 300) error("Server DVR said $code ${text.take(100)}")
             return text
         } finally { c.disconnect() }
     }

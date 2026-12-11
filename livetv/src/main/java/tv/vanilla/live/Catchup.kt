@@ -11,7 +11,7 @@ import java.time.Instant
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 
-/** Dispatcharr catch-up: which channels keep an archive, and the timeshift URL for a past show. */
+/** Xtream catch-up metadata: which channels keep an archive, and the timeshift URL for a past show. */
 object Catchup {
     data class Entry(val id: Int, val days: Int)
     private data class ArchiveIndex(val byNum: Map<String, Entry>, val byName: Map<String, Entry>)
@@ -61,7 +61,7 @@ object Catchup {
         else -> r.nextString()
     }
 
-    /** Dispatcharr's channel id (its Xtream stream id), for DVR. */
+    /** The source's Xtream stream id, used by compatible server-DVR integrations. */
     fun channelId(ch: Channel): Int? = idNum[ch.number.substringBefore('.')] ?: idName[ch.name.lowercase()]
 
     private fun find(ch: Channel) = archive.value.let { it.byNum[ch.number.substringBefore('.')] ?: it.byName[ch.name.lowercase()] }

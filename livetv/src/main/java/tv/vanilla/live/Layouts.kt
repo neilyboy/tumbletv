@@ -32,16 +32,13 @@ import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Locale
 
-/** Channel groups in guide order: the profile's groups first, then sports or general first depending on the profile. */
+/** Channel groups in guide order, preserving the source playlist unless sports ordering is enabled. */
 private fun orderedGroups(a: MainActivity, c: LiveConfig?, chans: List<Channel>): List<String> {
     val profile = a.profile.value
     val showAdult = a.showAdult
     val all = chans.map { it.group }.distinct().filter { showAdult || !isAdultGroup(it) }
     val keys = c?.sportsGroupKeywords ?: emptyList()
-    val preferred = profile.groups.filter { it in all }
-    val sports = all.filter { g -> g !in preferred && keys.any { g.contains(it, true) } }
-    val general = all - preferred.toSet() - sports.toSet()
-    return preferred + if (profile.sports) sports + general else general + sports
+    return orderedChannelGroups(all, profile.groups, keys, a.sportsOrder.intValue, a.games.value.any { it.state == "in" })
 }
 
 /** A minute tick so "now" rows and progress bars move along. */

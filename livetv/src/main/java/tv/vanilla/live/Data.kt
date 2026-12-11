@@ -81,6 +81,34 @@ val DEFAULT_PROFILES = listOf(
 private val ADULT = Regex("""adult|xxx|18\+|porn""", RegexOption.IGNORE_CASE)
 fun isAdultGroup(g: String) = ADULT.containsMatchIn(g)
 
+private fun groupKey(value: String) = value.lowercase().filter { it.isLetterOrDigit() }
+
+private fun sameGroup(configured: String, actual: String): Boolean {
+    val a = groupKey(configured)
+    val b = groupKey(actual)
+    return a.isNotBlank() && b.isNotBlank() && (a == b || a.length >= 3 && b.endsWith(a) || b.length >= 3 && a.endsWith(b))
+}
+
+/** Configured profile groups resolved against the source's actual names, without requiring exact punctuation or emoji. */
+fun matchingGroups(configured: List<String>, actual: List<String>): List<String> {
+    val out = mutableListOf<String>()
+    configured.forEach { wanted ->
+        actual.firstOrNull { it !in out && sameGroup(wanted, it) }?.let { out += it }
+    }
+    return out
+}
+
+/** Channel-group ordering. The source playlist order is the default; sports groups are promoted only by the explicit setting. */
+fun orderedChannelGroups(all: List<String>, configuredPreferred: List<String>, sportsKeys: List<String>, sportsOrder: Int, liveGames: Boolean): List<String> {
+    val preferred = matchingGroups(configuredPreferred, all)
+    val rest = all.filter { it !in preferred }
+    if (sportsOrder <= 0) return preferred + rest
+    val sports = rest.filter { g -> sportsKeys.any { g.contains(it, true) } }
+    val general = rest - sports.toSet()
+    val promote = sportsOrder == 2 || liveGames
+    return preferred + if (promote) sports + general else rest
+}
+
 // Event slots with nothing on right now ("NBA 12: NO EVENT", "NCAAF 82:"); providers rename them when a game starts.
 private val EMPTY_SLOT = Regex("""no events?\b|no games?\b|off ?air|^[^:]*:\s*$|\(209\d""", RegexOption.IGNORE_CASE)
 fun isEmptySlot(name: String) = EMPTY_SLOT.containsMatchIn(name)
@@ -547,6 +575,11 @@ class Settings(context: Context) {
         get() = prefs.getInt("ticker", 1)
         set(v) = prefs.edit().putInt("ticker", v).apply()
 
+    /** Channel groups: 0 source playlist order, 1 promote sports while games are live, 2 always put sports first. */
+    var sportsOrder: Int
+        get() = prefs.getInt("sports_order", 0)
+        set(v) = prefs.edit().putInt("sports_order", v).apply()
+
     /** Show reminders as "start\turl\ttitle". */
     var showReminders: Set<String>
         get() = prefs.getStringSet("show_reminders", emptySet()) ?: emptySet()
@@ -557,9 +590,12 @@ class Settings(context: Context) {
         get() = prefs.getString("record_drive", "") ?: ""
         set(v) = prefs.edit().putString("record_drive", v).apply()
 
-    /** Where new recordings go: "box" or "dispatcharr". */
+    /** Where new recordings go: "box" or "server". The legacy value is migrated in place. */
     var recordTo: String
-        get() = prefs.getString("record_to", "box") ?: "box"
+        get() = when (val value = prefs.getString("record_to", "box") ?: "box") {
+            "dispatcharr" -> "server"
+            else -> value
+        }
         set(v) = prefs.edit().putString("record_to", v).apply()
 
     /** Recordings scheduled on this TV, see [Recorder.Rec]. */
@@ -847,7 +883,7 @@ val DEFAULT_ALIASES = mapOf(
     "TruTV" to listOf("truTV", "Tru TV"),
 )
 
-/** Camera and transcoded feeds can take 15+ s to send their first bytes through Dispatcharr. */
+/** Camera and transcoded feeds can take 15+ s to send their first bytes through a proxying playlist service. */
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 fun slowStartHttp() = androidx.media3.datasource.DefaultHttpDataSource.Factory()
     .setConnectTimeoutMs(15_000)
