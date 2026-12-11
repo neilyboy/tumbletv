@@ -17,6 +17,11 @@ class GroupOrderingTest {
         assertEquals(listOf("Sports"), matchingGroups(listOf("Sports"), sourceOrder))
     }
 
+    @Test fun exactCategoryNamesBeatFuzzyMatches() {
+        val actual = listOf("Fox Sports", "Sports")
+        assertEquals(listOf("Sports"), matchingGroups(listOf("Sports"), actual))
+    }
+
     @Test fun liveSportsOrderingIsOptIn() {
         val expected = listOf("Sports", "Entertainment", "Locals", "News 🗞️", "Movies", "National ABC", "UK")
         assertEquals(sourceOrder, orderedChannelGroups(sourceOrder, emptyList(), listOf("Sports"), 1, liveGames = false))

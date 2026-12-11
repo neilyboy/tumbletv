@@ -93,7 +93,10 @@ private fun sameGroup(configured: String, actual: String): Boolean {
 fun matchingGroups(configured: List<String>, actual: List<String>): List<String> {
     val out = mutableListOf<String>()
     configured.forEach { wanted ->
-        actual.firstOrNull { it !in out && sameGroup(wanted, it) }?.let { out += it }
+        val key = groupKey(wanted)
+        val match = actual.firstOrNull { it !in out && groupKey(it) == key }
+            ?: actual.firstOrNull { it !in out && sameGroup(wanted, it) }
+        match?.let { out += it }
     }
     return out
 }
