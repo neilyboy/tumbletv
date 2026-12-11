@@ -23,14 +23,18 @@ jobs:
 
       - name: Validate release tag
         run: |
-          if ! printf '%s' "$TAG" | grep -Eq '^v?[A-Za-z0-9][A-Za-z0-9._-]{0,99}$'; then
+          if ! printf '%s' "$TAG" | grep -Eq '^v?[A-Za-z0-9][A-Za-z0-9._+-]{0,99}$'; then
             echo "Unsafe or invalid release tag" >&2
             exit 1
           fi
 
       - name: Resolve the source commit for existing tags
         run: |
-          if git ls-remote --exit-code origin "refs/tags/$TAG" >/dev/null 2>&1; then
+          if ! remote_tag=$(git ls-remote origin "refs/tags/$TAG" 2>/dev/null); then
+            echo "Could not verify whether the release tag already exists" >&2
+            exit 1
+          fi
+          if [ -n "$remote_tag" ]; then
             git fetch --depth=1 origin "+refs/tags/$TAG:refs/tags/$TAG"
             git checkout --detach "refs/tags/$TAG"
           fi
