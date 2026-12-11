@@ -12,6 +12,10 @@ val keystoreProps = Properties().apply {
     val f = rootProject.file("keystore.properties")
     if (f.exists()) f.inputStream().use { load(it) }
 }
+val releaseStoreFile = System.getenv("TUMBLETV_KEYSTORE_FILE") ?: keystoreProps.getProperty("storeFile")
+val releaseStorePassword = System.getenv("TUMBLETV_STORE_PASSWORD") ?: keystoreProps.getProperty("storePassword")
+val releaseKeyAlias = System.getenv("TUMBLETV_KEY_ALIAS") ?: keystoreProps.getProperty("keyAlias")
+val releaseKeyPassword = System.getenv("TUMBLETV_KEY_PASSWORD") ?: keystoreProps.getProperty("keyPassword")
 
 android {
     namespace = "tv.vanilla.live"
@@ -26,12 +30,12 @@ android {
     }
 
     signingConfigs {
-        if (keystoreProps.isNotEmpty()) {
+        if (releaseStoreFile != null) {
             create("release") {
-                storeFile = rootProject.file(keystoreProps.getProperty("storeFile"))
-                storePassword = keystoreProps.getProperty("storePassword")
-                keyAlias = keystoreProps.getProperty("keyAlias")
-                keyPassword = keystoreProps.getProperty("keyPassword")
+                storeFile = rootProject.file(releaseStoreFile)
+                storePassword = releaseStorePassword ?: error("TUMBLETV_STORE_PASSWORD or keystore.properties storePassword is required")
+                keyAlias = releaseKeyAlias ?: error("TUMBLETV_KEY_ALIAS or keystore.properties keyAlias is required")
+                keyPassword = releaseKeyPassword ?: error("TUMBLETV_KEY_PASSWORD or keystore.properties keyPassword is required")
             }
         }
     }
