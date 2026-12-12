@@ -1,0 +1,80 @@
+name: Release APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, for example v0.1.0
+        required: true
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ github.event.inputs.tag || github.ref_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Validate release tag
+        run: |
+          if ! printf '%s' "$TAG" | grep -Eq '^v?[A-Za-z0-9][A-Za-z0-9._+-]{0,99}$'; then
+            echo "Unsafe or invalid release tag" >&2
+            exit 1
+          fi
+
+      - name: Resolve the source commit for existing tags
+        run: |
+          if ! remote_tag=$(git ls-remote origin "refs/tags/$TAG" 2>/dev/null); then
+            echo "Could not verify whether the release tag already exists" >&2
+            exit 1
+          fi
+          if [ -n "$remote_tag" ]; then
+            git fetch --depth=1 origin "+refs/tags/$TAG:refs/tags/$TAG"
+            git checkout --detach "refs/tags/$TAG"
+          fi
+          echo "RELEASE_TARGET=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Prepare release signing key
+        env:
+          TUMBLETV_KEYSTORE_BASE64: ${{ secrets.TUMBLETV_KEYSTORE_BASE64 }}
+        run: |
+          mkdir -p .release-signing
+          printf '%s' "$TUMBLETV_KEYSTORE_BASE64" | base64 -d > .release-signing/tumbletv.keystore
+          chmod 600 .release-signing/tumbletv.keystore
+
+      - name: Build signed release APK
+        env:
+          TUMBLETV_KEYSTORE_FILE: .release-signing/tumbletv.keystore
+          TUMBLETV_STORE_PASSWORD: ${{ secrets.TUMBLETV_STORE_PASSWORD }}
+          TUMBLETV_KEY_ALIAS: ${{ secrets.TUMBLETV_KEY_ALIAS }}
+          TUMBLETV_KEY_PASSWORD: ${{ secrets.TUMBLETV_KEY_PASSWORD }}
+        run: ./gradlew :livetv:testDebugUnitTest :livetv:assembleRelease --no-daemon
+
+      - name: Verify and stage APK
+        run: |
+          apk=$(ls livetv/build/outputs/apk/release/*.apk | head -1)
+          signer=$(find "$ANDROID_HOME/build-tools" -maxdepth 2 -name apksigner | sort -V | tail -1)
+          "$signer" verify --print-certs "$apk"
+          cp "$apk" "TumbleTV-${TAG}.apk"
+
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          asset="TumbleTV-${TAG}.apk"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$asset" --clobber
+          else
+            gh release create "$TAG" "$asset" --title "TumbleTV $TAG" --generate-notes --target "$RELEASE_TARGET"
+          fi
