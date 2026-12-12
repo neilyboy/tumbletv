@@ -91,6 +91,7 @@ class MainActivity : ComponentActivity() {
     val openTab = mutableStateOf<String?>(null)
     val reminders = mutableStateOf<Set<String>>(emptySet())
     val ticker = mutableIntStateOf(1)
+    val sportsOrder = mutableIntStateOf(0)
     val kickoff = mutableStateOf<Pair<Game, Channel>?>(null)
     val streamPickerGame = mutableStateOf<Game?>(null)
 
@@ -106,6 +107,7 @@ class MainActivity : ComponentActivity() {
     }
 
     fun cycleTicker() { ticker.intValue = (ticker.intValue + 1) % 3; settings.ticker = ticker.intValue }
+    fun cycleSportsOrder() { sportsOrder.intValue = (sportsOrder.intValue + 1) % 3; settings.sportsOrder = sportsOrder.intValue }
 
     private fun checkKickoff() {
         if (kickoff.value != null || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return
@@ -193,16 +195,16 @@ class MainActivity : ComponentActivity() {
         recTick.intValue++
     }
 
-    fun cycleRecordTo() { recordTo.value = if (recordTo.value == "box") "dispatcharr" else "box"; settings.recordTo = recordTo.value }
+    fun cycleRecordTo() { recordTo.value = if (recordTo.value == "box") "server" else "box"; settings.recordTo = recordTo.value }
     fun isRecording(ch: Channel, p: Programme) = Recorder.isScheduled(this, ch, p)
     fun toggleRecord(ch: Channel, p: Programme) {
         val dvr = config.value?.dvr
         val now = System.currentTimeMillis()
-        if (recordTo.value == "dispatcharr" && dvr != null && !Recorder.isScheduled(this, ch, p)) {
-            val id = Catchup.channelId(ch) ?: run { Toast.makeText(this, "Dispatcharr doesn't list ${ch.name}", Toast.LENGTH_SHORT).show(); return }
+        if (recordTo.value == "server" && dvr != null && !Recorder.isScheduled(this, ch, p)) {
+            val id = Catchup.channelId(ch) ?: run { Toast.makeText(this, "The server DVR doesn't list ${ch.name}", Toast.LENGTH_SHORT).show(); return }
             lifecycleScope.launch {
                 val r = withContext(Dispatchers.IO) { runCatching { dvr.schedule(id, ch.name, p) } }
-                Toast.makeText(this@MainActivity, if (r.isSuccess) "Dispatcharr will record ${p.title}" else "Couldn't schedule: ${r.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
+                Toast.makeText(this@MainActivity, if (r.isSuccess) "The server DVR will record ${p.title}" else "Couldn't schedule: ${r.exceptionOrNull()?.message}", Toast.LENGTH_LONG).show()
                 recTick.intValue++
             }
             return
@@ -411,6 +413,7 @@ class MainActivity : ComponentActivity() {
         if (Recorder.scheduled(this).isNotEmpty()) RecordService.kick(this)
         reminders.value = settings.reminders
         ticker.intValue = settings.ticker
+        sportsOrder.intValue = settings.sportsOrder
         val fresh = applyIntent(intent)
         setContent { LiveApp(this) }
         reload(fresh)
@@ -585,7 +588,7 @@ class MainActivity : ComponentActivity() {
         window.decorView.postDelayed({ if (showRemind.value === prompt) showRemind.value = null }, 60_000)
     }
 
-    /** Past or current show from the start, from Dispatcharr's archive. */
+    /** Past or current show from the start, when the source exposes an archive. */
     fun playCatchup(ch: Channel, p: Programme) {
         val url = Catchup.url(ch, p) ?: return play(ch)
         playVod(url, p.title, "${ch.name}  ·  ${fmtTime(p.start)}", ch.logo, "catchup:${ch.url}:${p.start}")

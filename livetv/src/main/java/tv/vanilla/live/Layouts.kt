@@ -32,16 +32,13 @@ import kotlinx.coroutines.delay
 import java.text.SimpleDateFormat
 import java.util.Locale
 
-/** Channel groups in guide order: the profile's groups first, then sports or general first depending on the profile. */
+/** Channel groups in guide order, preserving the source playlist unless sports ordering is enabled. */
 private fun orderedGroups(a: MainActivity, c: LiveConfig?, chans: List<Channel>): List<String> {
     val profile = a.profile.value
     val showAdult = a.showAdult
     val all = chans.map { it.group }.distinct().filter { showAdult || !isAdultGroup(it) }
     val keys = c?.sportsGroupKeywords ?: emptyList()
-    val preferred = profile.groups.filter { it in all }
-    val sports = all.filter { g -> g !in preferred && keys.any { g.contains(it, true) } }
-    val general = all - preferred.toSet() - sports.toSet()
-    return preferred + if (profile.sports) sports + general else general + sports
+    return orderedChannelGroups(all, profile.groups, keys, a.sportsOrder.intValue, a.games.value.any { it.state == "in" })
 }
 
 /** A minute tick so "now" rows and progress bars move along. */
@@ -60,7 +57,8 @@ fun RiverTab(a: MainActivity, c: LiveConfig?, accent: Color) {
     val favs = a.favorites.value
     val tick = minuteTick()
     val guideTime = remember(tick) { System.currentTimeMillis() }
-    val rows = remember(chans, guide, favs, tick, a.profile.value) {
+    val liveGames = a.games.value.any { it.state == "in" }
+    val rows = remember(chans, guide, favs, tick, a.profile.value, a.sportsOrder.intValue, liveGames) {
         val now = System.currentTimeMillis()
         val placeholder = Regex("""off ?air|no program|no info|no event|scoreboard final""", RegexOption.IGNORE_CASE)
         val airing = chans.mapNotNull { ch -> guide[ch.tvgId]?.let { nowNext(it) }?.first?.takeIf { !placeholder.containsMatchIn(it.title) }?.let { ch to it } }
@@ -97,7 +95,8 @@ fun SurfTab(a: MainActivity, c: LiveConfig?, accent: Color) {
     val guide = a.epg.value
     val favs = a.favorites.value
     val tick = minuteTick()
-    val groups = remember(chans, favs, a.profile.value) { (if (favs.isNotEmpty()) listOf("★ Favorites") else emptyList()) + orderedGroups(a, c, chans) }
+    val liveGames = a.games.value.any { it.state == "in" }
+    val groups = remember(chans, favs, a.profile.value, a.sportsOrder.intValue, liveGames) { (if (favs.isNotEmpty()) listOf("★ Favorites") else emptyList()) + orderedGroups(a, c, chans) }
     var gi by rememberSaveable { mutableIntStateOf(0) }
     var ci by rememberSaveable { mutableIntStateOf(0) }
     val group = groups.getOrNull(gi.coerceIn(0, (groups.size - 1).coerceAtLeast(0)))

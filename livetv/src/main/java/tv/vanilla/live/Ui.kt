@@ -275,14 +275,8 @@ private fun HomeTab(a: MainActivity, c: LiveConfig?, accent: Color) {
     val upcoming = if (sportsOn) games.filter { it.state == "pre" && it !in featured } else emptyList()
     val sportsKeys = c?.sportsGroupKeywords ?: emptyList()
     val groups = remember(chans) { chans.groupBy { it.group }.filterKeys { !isAdultGroup(it) } }
-    val sportsGroups = remember(groups, sportsKeys) { groups.keys.filter { g -> sportsKeys.any { g.contains(it, true) } } }
-    // Sports leads only while games are on; otherwise the profile's picks, then everything else.
-    val ordered = remember(groups, sportsGroups, profile, liveGames) {
-        val preferred = profile.groups.filter { it in groups }
-        val rest = groups.keys.filter { it !in preferred }
-        val general = rest.filter { it !in sportsGroups }
-        val sports = rest.filter { it in sportsGroups }
-        preferred + if (liveGames) sports + general else general + sports
+    val ordered = remember(groups, sportsKeys, profile, a.sportsOrder.intValue, games) {
+        orderedChannelGroups(groups.keys.toList(), profile.groups, sportsKeys, a.sportsOrder.intValue, games.any { it.state == "in" })
     }
     val moods by produceState(emptyList<Pair<String, List<Channel>>>(), chans, guide, profile) {
         value = withContext(Dispatchers.Default) {
@@ -609,34 +603,30 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
         }
         return
     }
-    val groupNames = remember(chans, favs, profile, showAdult, favoritesOnly) {
+    val groupNames = remember(chans, favs, profile, showAdult, favoritesOnly, a.sportsOrder.intValue, a.games.value) {
         if (favoritesOnly) return@remember listOf("★ Favorites")
-        // Every "Locals — <state>" group from the Lineup Manager plugin collapses into one Locals National chip.
-        val all = chans.map { if (it.group.startsWith(LOCALS_PREFIX)) LOCALS_NATIONAL else it.group }.distinct().filter { showAdult || !isAdultGroup(it) }
-        val preferred = profile.groups.filter { it in all }
-        val sports = all.filter { g -> g !in preferred && sportsKeys.any { g.contains(it, true) } }
-        val general = all - preferred.toSet() - sports.toSet()
+        val all = chans.map { if (isLocalVariantGroup(it.group)) LOCALS_NATIONAL else it.group }.distinct().filter { showAdult || !isAdultGroup(it) }
+        val ordered = orderedChannelGroups(all, profile.groups, sportsKeys, a.sportsOrder.intValue, a.games.value.any { it.state == "in" })
         val list = buildList {
             if (favs.isNotEmpty()) add("★ Favorites")
-            addAll(preferred)
-            if (profile.sports) { addAll(sports); addAll(general) } else { addAll(general); addAll(sports) }
+            addAll(ordered)
         }.toMutableList()
         if (LOCALS_NATIONAL in list && "Locals" in list) { list.remove(LOCALS_NATIONAL); list.add(list.indexOf("Locals") + 1, LOCALS_NATIONAL) }
         list
     }
     var group by rememberSaveable { mutableStateOf<String?>(null) }
-    val lastGroup = remember(chans) { chans.firstOrNull { it.url == a.lastChannelUrl() }?.group?.let { if (it.startsWith(LOCALS_PREFIX)) LOCALS_NATIONAL else it } }
+    val lastGroup = remember(chans) { chans.firstOrNull { it.url == a.lastChannelUrl() }?.group?.let { if (isLocalVariantGroup(it)) LOCALS_NATIONAL else it } }
     val selected = group?.takeIf { it in groupNames } ?: lastGroup?.takeIf { it in groupNames } ?: groupNames.firstOrNull()
     var locNet by rememberSaveable { mutableStateOf<String?>(null) }
     var locState by rememberSaveable { mutableStateOf<String?>(null) }
-    val nationals = remember(chans) { chans.filter { it.group.startsWith(LOCALS_PREFIX) } }
+    val nationals = remember(chans) { chans.filter { isLocalVariantGroup(it.group) } }
     val networks = remember(nationals) { nationals.mapNotNull { localNetwork(it.name) }.distinct().sortedBy { LOCAL_NETWORKS.indexOf(it) } }
-    val states = remember(nationals) { nationals.map { it.group.removePrefix(LOCALS_PREFIX) }.distinct().sorted() }
+    val states = remember(nationals) { nationals.mapNotNull { localGroupState(it.group) }.distinct().sorted() }
     var letter by rememberSaveable(selected) { mutableStateOf<String?>(null) }
     val groupRows = remember(chans, selected, favs, locNet, locState) {
         when (selected) {
             "★ Favorites" -> chans.filter { it.name in favs }
-            LOCALS_NATIONAL -> nationals.filter { (locNet == null || localNetwork(it.name) == locNet) && (locState == null || it.group.removePrefix(LOCALS_PREFIX) == locState) }
+            LOCALS_NATIONAL -> nationals.filter { (locNet == null || localNetwork(it.name) == locNet) && (locState == null || localGroupState(it.group) == locState) }
             else -> chans.filter { it.group == selected }
         }
     }
@@ -771,9 +761,28 @@ private fun titleKey(name: String) = name.replace(TITLE_PREFIX, "").trimStart { 
 fun titleLetter(name: String): String = titleKey(name).firstOrNull()?.uppercaseChar()?.takeIf { it in 'A'..'Z' }?.toString() ?: "#"
 
 const val LOCALS_PREFIX = "Locals — "
+const val CHANMESH_LOCALS_PREFIX = "US Locals / "
 const val LOCALS_NATIONAL = "Locals National"
 private val LOCAL_NETWORKS = listOf("ABC", "CBS", "NBC", "FOX", "PBS", "CW", "My", "IND")
 private val LOCAL_NET_RE = Regex(""":\s*(ABC|CBS|NBC|FOX|PBS|CW|My|IND)\b""")
+
+/** Detailed locals groups collapse into one national chip while retaining their state filters. */
+private fun unprefixedGroup(group: String) = group.substringAfterLast(" · ")
+
+fun isLocalVariantGroup(group: String): Boolean {
+    val bare = unprefixedGroup(group)
+    return bare.startsWith(LOCALS_PREFIX) || bare.startsWith(CHANMESH_LOCALS_PREFIX)
+}
+
+fun localGroupState(group: String): String? {
+    val bare = unprefixedGroup(group)
+    return when {
+        bare.startsWith(LOCALS_PREFIX) -> bare.removePrefix(LOCALS_PREFIX)
+        bare.startsWith(CHANMESH_LOCALS_PREFIX) -> bare.removePrefix(CHANMESH_LOCALS_PREFIX).substringBefore('/').trim()
+        else -> null
+    }
+}
+
 /** Network of a Locals National channel, from names like "Peoria: CBS 31 WMBD". */
 fun localNetwork(name: String): String? = LOCAL_NET_RE.find(name)?.groupValues?.get(1)
 
@@ -1038,7 +1047,7 @@ private fun RecordingsTab(a: MainActivity, accent: Color) {
             }
         }
         if (dvr != null && server.isNotEmpty()) {
-            header("On Dispatcharr")
+            header("On the server DVR")
             items(server, key = { "d${it.id}" }) { d ->
                 val future = d.start > now
                 RecRow(fmtDay(d.start), d.title, d.channel, if (future) null else if (d.stop > now) "REC" else null, accent,
@@ -1206,7 +1215,8 @@ private fun LookTab(a: MainActivity, accent: Color) {
         }
         item { LookRow("Empty event slots", if (l.emptySlots) "Shown" else "Hidden until a game is on", accent) { a.setLook(l.copy(emptySlots = !l.emptySlots)) } }
         item { LookRow("Score bar while watching", listOf("Off", "Favorite teams", "All live games")[a.ticker.intValue.coerceIn(0, 2)], accent) { a.cycleTicker() } }
-        item { LookRow("Record to", if (a.recordTo.value == "dispatcharr") (if (a.config.value?.dvr != null) "Dispatcharr DVR" else "Dispatcharr (set up in the wizard)") else "This TV", accent) { a.cycleRecordTo() } }
+        item { LookRow("Sports category order", listOf("Source playlist order", "First while games are live", "Always first")[a.sportsOrder.intValue.coerceIn(0, 2)], accent) { a.cycleSportsOrder() } }
+        item { LookRow("Record to", if (a.recordTo.value == "server") (if (a.config.value?.dvr != null) "Server DVR" else "Server DVR (configure it in setup)") else "This TV", accent) { a.cycleRecordTo() } }
         item {
             val d = Recorder.drives(a).firstOrNull { it.path == a.settings.recordDrive }
             LookRow("Save recordings on", d?.let { Recorder.driveName(it) } ?: "Automatic (most free space)", accent) { a.cycleRecordDrive() }
@@ -1340,7 +1350,7 @@ private fun VodTab(a: MainActivity, xc: Xc, series: Boolean, accent: Color) {
     val list = cats
     if (list == null) { Text("Loading…", color = Palette.sub, modifier = Modifier.padding(horizontal = 48.dp)); return }
     if (list.isEmpty()) {
-        Text("Nothing here yet. Turn on VOD for your providers in Dispatcharr (M3U accounts → Edit → VOD).", color = Palette.sub, modifier = Modifier.padding(horizontal = 48.dp))
+        Text("Nothing here yet. Connect an Xtream source or enable VOD in your provider or playlist service.", color = Palette.sub, modifier = Modifier.padding(horizontal = 48.dp))
         return
     }
     LaunchedEffect(list) { if (cat == null || cat !in list) cat = list.first() }

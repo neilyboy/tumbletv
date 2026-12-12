@@ -4,7 +4,9 @@ TumbleTV is a standalone IPTV player for Android TV and Google TV. It doesn't in
 
 - Browse live channels in Classic, River, or Surf guides. Press OK to preview, OK again for fullscreen, Back to return to the guide, or hold Back to return fullscreen.
 - Hold OK on a programme for available actions, including reminders, recording, or catch-up on supported feeds.
+- Follow the source playlist's category order by default. Settings → **Sports category order** can promote sports only while games are live or always.
 - Watch multiple channels with multiview, browse Movies & Series from supported providers, and customize the guide for each profile.
+- Use catch-up, server recording, or source-quality controls only when your configured playlist/DVR service supports those optional integrations.
 
 ## Connect a source
 
