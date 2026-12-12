@@ -435,7 +435,7 @@ class MainActivity : ComponentActivity() {
     }
 
     /**
-     * Extras: config_url, config_b64, m3u_url, epg_url, xc_url, xc_user, xc_pass, tune (channel name or "game:<team abbr>").
+     * Extras: config_url, config_b64, prefs_b64, m3u_url, epg_url, xc_url, xc_user, xc_pass, tune (channel name or "game:<team abbr>").
      * Returns true when the source settings changed.
      */
     private fun applyIntent(i: Intent?): Boolean {
@@ -445,6 +445,13 @@ class MainActivity : ComponentActivity() {
         i.getStringExtra("config_b64")?.let { b64 ->
             runCatching { File(filesDir, "config.json").writeText(String(android.util.Base64.decode(b64, android.util.Base64.DEFAULT))) }
             changed = true
+        }
+        i.getStringExtra("prefs_b64")?.let { b64 ->
+            runCatching {
+                val json = org.json.JSONObject(String(android.util.Base64.decode(b64, android.util.Base64.DEFAULT)))
+                SharedPrefs.import(this, json)
+                changed = true
+            }
         }
         i.getStringExtra("m3u_url")?.let { settings.m3uOverride = it; changed = true }
         i.getStringExtra("epg_url")?.let { settings.epgOverride = it; changed = true }
