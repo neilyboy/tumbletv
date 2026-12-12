@@ -128,6 +128,7 @@ fun LiveApp(a: MainActivity) {
         if (fullscreen) {
             if (tab != Tab.Favorites) tab = Tab.Guide
             live.presentation.showGuide()
+            a.guideRestore.intValue++
         } else if (topFocused) {
             val now = System.currentTimeMillis()
             if (now - lastBack < 2_500) a.finish()
@@ -663,31 +664,86 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
         previousGroup = selected
         previousLetter = letter
     }
-    val returnFocusIndex = remember(rows) {
-        rows.indexOfFirst { it.url == a.lastChannelUrl() }.takeIf { gridState.firstVisibleItemIndex == 0 && it >= 0 }
-            ?: gridState.firstVisibleItemIndex
+    var guideTime by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    // Left from the first show / Right from the last moves the timeline by half an hour (back up to a week for catch-up).
+    var offset by rememberSaveable { mutableLongStateOf(0L) }
+    var timeAnchor by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val windowStart = guideTime - guideTime % (30 * 60_000L) + offset
+    val shift: (Int) -> Unit = { d ->
+        val before = offset
+        offset = (offset + d * 30 * 60_000L).coerceIn(-7 * 86_400_000L, 12 * 3_600_000L)
+        timeAnchor += offset - before
     }
+    LaunchedEffect(Unit) { while (true) { delay(30_000); guideTime = System.currentTimeMillis() } }
+    val look = a.look.value
+    val windowMs = look.guideHours * 3_600_000L
+
+    // Compose hands focus to the nearest cell geometry. Keep the row list in state instead:
+    // returning from playback and vertical channel movement can then choose the exact programme time.
+    var rowSnapshot by remember { mutableStateOf(rows) }
+    SideEffect { rowSnapshot = rows }
+    val playingUrl = a.lastChannelUrl()
+    val returnFocusIndex = rows.indexOfFirst { it.url == playingUrl }
     val returnFocus = remember { FocusRequester() }
-    LaunchedEffect(rows.isEmpty()) {
-        if (rows.isNotEmpty() && a.livePlayback.presentation.mode == LivePresentation.Mode.Preview) {
-            gridState.scrollToItem(returnFocusIndex)
-            withFrameNanos { }
-            runCatching { returnFocus.requestFocus() }.onFailure { runCatching { chipFocus.requestFocus() } }
+    var verticalTargetRow by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(a.guideRestore.intValue) {
+        if (a.guideRestore.intValue == 0) return@LaunchedEffect
+        val url = a.lastChannelUrl()
+        val playing = chans.firstOrNull { it.url == url }
+        offset = 0
+        guideTime = System.currentTimeMillis()
+        timeAnchor = guideTime
+        letter = null
+        locNet = null
+        locState = null
+        if (!favoritesOnly && playing != null) group = if (isLocalVariantGroup(playing.group)) LOCALS_NATIONAL else playing.group
+        var targetRows = rowSnapshot
+        for (attempt in 0 until 15) {
+            if (targetRows.any { it.url == url }) break
+            delay(30)
+            targetRows = rowSnapshot
         }
+        val targetIndex = targetRows.indexOfFirst { it.url == url }.takeIf { it >= 0 } ?: 0
+        verticalTargetRow = null
+        if (targetRows.isNotEmpty()) {
+            gridState.scrollToItem(targetIndex)
+            var restored = false
+            for (attempt in 0 until 8) {
+                withFrameNanos { }
+                if (runCatching { returnFocus.requestFocus() }.isSuccess) { restored = true; break }
+                delay(40)
+            }
+            if (!restored) runCatching { chipFocus.requestFocus() }
+        }
+        a.guideRestore.intValue = 0
+    }
+    val verticalFocus = remember { FocusRequester() }
+    fun moveVertical(fromRow: Int, delta: Int): Boolean {
+        if (rows.isEmpty()) return false
+        val target = (fromRow + delta).coerceIn(0, rows.lastIndex)
+        if (target == fromRow) return false
+        verticalTargetRow = target
+        return true
+    }
+    LaunchedEffect(verticalTargetRow) {
+        val target = verticalTargetRow ?: return@LaunchedEffect
+        val first = gridState.firstVisibleItemIndex
+        val visibleCount = gridState.layoutInfo.visibleItemsInfo.size
+        if (target < first || target >= first + visibleCount) gridState.scrollToItem((target - 2).coerceAtLeast(0))
+        var focused = false
+        for (attempt in 0 until 8) {
+            withFrameNanos { }
+            if (runCatching { verticalFocus.requestFocus() }.isSuccess) { focused = true; break }
+            delay(40)
+        }
+        if (focused) withFrameNanos { }
+        verticalTargetRow = null
     }
     DisposableEffect(Unit) {
         val h: () -> Boolean = { if (gridFocused) { runCatching { chipFocus.requestFocus() }; true } else false }
         a.tabBack = h
         onDispose { if (a.tabBack === h) a.tabBack = null }
     }
-    var guideTime by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    // Left from the first show / Right from the last moves the timeline by half an hour (back up to a week for catch-up).
-    var offset by rememberSaveable { mutableLongStateOf(0L) }
-    val windowStart = guideTime - guideTime % (30 * 60_000L) + offset
-    val shift: (Int) -> Unit = { d -> offset = (offset + d * 30 * 60_000L).coerceIn(-7 * 86_400_000L, 12 * 3_600_000L) }
-    LaunchedEffect(Unit) { while (true) { delay(30_000); guideTime = System.currentTimeMillis() } }
-    val look = a.look.value
-    val windowMs = look.guideHours * 3_600_000L
 
     Column(Modifier.fillMaxSize()) {
         LazyRow(modifier = if (selected == LOCALS_NATIONAL || letters.isNotEmpty()) Modifier else downToNow, contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -744,8 +800,16 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
                 }
                 LazyColumn(state = gridState, contentPadding = PaddingValues(bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     itemsIndexed(rows, key = { _, ch -> ch.index }) { i, ch ->
-                        GuideRow(a, ch, guide[ch.tvgId], windowStart, windowMs, guideTime, chanW, dpPerMs, accent,
-                            nowFocus.takeIf { i == 0 }, returnFocus.takeIf { i == returnFocusIndex }, shift) { focusedProg = it }
+                        GuideRow(a, ch, guide[ch.tvgId], windowStart, windowMs, guideTime, timeAnchor, i, chanW, dpPerMs, accent,
+                            nowFocus.takeIf { i == 0 }, returnFocus.takeIf { i == returnFocusIndex }, verticalFocus.takeIf { i == verticalTargetRow }, shift, ::moveVertical) { focused ->
+                            focusedProg = focused
+                            val p = focused.second
+                            if (p != null) timeAnchor = when {
+                                p.start <= guideTime && p.stop > guideTime -> guideTime
+                                p.start <= timeAnchor && p.stop > timeAnchor -> timeAnchor
+                                else -> p.start + 1L
+                            }
+                        }
                     }
                 }
             }
@@ -814,8 +878,9 @@ private fun <T> SubChips(values: List<T>, current: T, label: (T) -> String, acce
 
 @Composable
 private fun GuideRow(
-    a: MainActivity, ch: Channel, progs: List<Programme>?, windowStart: Long, windowMs: Long, now: Long,
-    chanW: Dp, dpPerMs: Dp, accent: Color, nowFocus: FocusRequester?, returnFocus: FocusRequester?, shift: (Int) -> Unit, onFocus: (Pair<Channel, Programme?>) -> Unit,
+    a: MainActivity, ch: Channel, progs: List<Programme>?, windowStart: Long, windowMs: Long, now: Long, focusAnchor: Long, rowIndex: Int,
+    chanW: Dp, dpPerMs: Dp, accent: Color, nowFocus: FocusRequester?, returnFocus: FocusRequester?, verticalFocus: FocusRequester?, shift: (Int) -> Unit,
+    moveVertical: (Int, Int) -> Boolean, onFocus: (Pair<Channel, Programme?>) -> Unit,
 ) {
     // After the timeline moves, keep the cursor in this row on the show at the edge.
     val scope = rememberCoroutineScope()
@@ -832,8 +897,22 @@ private fun GuideRow(
         }
     val nowMod = (nowFocus?.let { Modifier.focusRequester(it) } ?: Modifier)
         .then(returnFocus?.let { Modifier.focusRequester(it) } ?: Modifier)
+    val verticalKeys = Modifier.onPreviewKeyEvent { ev ->
+        if (ev.type != KeyEventType.KeyDown) false
+        else when (ev.key) {
+            Key.DirectionUp -> moveVertical(rowIndex, -1)
+            Key.DirectionDown -> moveVertical(rowIndex, 1)
+            else -> false
+        }
+    }
+    fun verticalCell(target: Boolean) = verticalKeys.then(
+        if (target && verticalFocus != null) Modifier.focusRequester(verticalFocus) else Modifier
+    )
     val end = windowStart + windowMs
     val visible = progs.orEmpty().filter { it.stop > windowStart && it.start < end }
+    val anchorTarget = visible.firstOrNull { it.start <= focusAnchor && it.stop > focusAnchor }
+        ?: visible.firstOrNull { it.stop > focusAnchor }
+        ?: visible.lastOrNull()
     Row(Modifier.height(a.look.value.rowHeightDp.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(
             Modifier.width(chanW).fillMaxHeight().clip(RoundedCornerShape(10.dp)).background(Palette.card).padding(horizontal = 10.dp),
@@ -846,7 +925,7 @@ private fun GuideRow(
         }
         Spacer(Modifier.width(8.dp))
         if (visible.isEmpty()) {
-            GuideCell(ch.name, "", dpPerMs * windowMs.toFloat(), false, accent, { a.preview(ch) }, { a.cellMenu.value = ch to null }, nowMod.then(edge(true, true))) { onFocus(ch to null) }
+            GuideCell(ch.name, "", dpPerMs * windowMs.toFloat(), false, accent, { a.preview(ch) }, { a.cellMenu.value = ch to null }, nowMod.then(verticalCell(true)).then(edge(true, true))) { onFocus(ch to null) }
         } else {
             var cursor = windowStart
             val target = visible.firstOrNull { it.start <= now && it.stop > now } ?: visible.first()
@@ -858,7 +937,7 @@ private fun GuideRow(
                 GuideCell(
                     p.title, fmtTime(p.start), dpPerMs * (e - s).toFloat() - 4.dp, p.start <= now && p.stop > now, accent,
                     { if (Catchup.hasPast(ch, p, System.currentTimeMillis())) a.playCatchup(ch, p) else a.preview(ch) }, { a.cellMenu.value = ch to p },
-                    (if (p === target) nowMod else Modifier).then(edge(vi == 0, vi == visible.lastIndex)),
+                    (if (p === target) nowMod else Modifier).then(verticalCell(p === anchorTarget)).then(edge(vi == 0, vi == visible.lastIndex)),
                     archived = archived,
                 ) { onFocus(ch to p) }
                 Spacer(Modifier.width(4.dp))
