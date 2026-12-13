@@ -617,6 +617,8 @@ class MainActivity : ComponentActivity() {
     }
 
     val sourceChannel = mutableStateOf<Channel?>(null)
+    /** Incremented when Back leaves fullscreen playback, telling the guide to restore the playing channel at the current time. */
+    val guideRestore = mutableIntStateOf(0)
 
     fun channelAction(ch: Channel) {
         if (ch.sourceRequest() == null) toggleFavorite(ch) else sourceChannel.value = ch
