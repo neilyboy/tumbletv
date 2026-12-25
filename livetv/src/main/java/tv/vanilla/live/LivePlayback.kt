@@ -70,7 +70,7 @@ internal fun liveStartupMs(liveWindow: Boolean, rebuffering: Boolean): Int = whe
 }
 
 @AndroidXOptIn(UnstableApi::class)
-private class LiveLoadControl : DefaultLoadControl(
+private class LiveLoadControl(private val cushion: LiveCushion) : DefaultLoadControl(
     DefaultAllocator(true, C.DEFAULT_BUFFER_SEGMENT_SIZE),
     20_000, 50_000, liveStartupMs(true, false), liveStartupMs(true, true), C.LENGTH_UNSET, true, 0, false,
 ) {
@@ -81,7 +81,9 @@ private class LiveLoadControl : DefaultLoadControl(
         val timeline = parameters.timeline
         val liveWindow = !timeline.isEmpty &&
             timeline.getWindow(timeline.getPeriodByUid(parameters.mediaPeriodId.periodUid, period).windowIndex, window).isLive
-        return parameters.bufferedDurationUs >= liveStartupMs(liveWindow, parameters.rebuffering) * 1_000L
+        val base = liveStartupMs(liveWindow, parameters.rebuffering)
+        val extra = if (parameters.rebuffering) cushion.extra(liveWindow, SystemClock.elapsedRealtime()) else 0
+        return parameters.bufferedDurationUs >= (base + extra) * 1_000L
     }
 }
 
@@ -116,6 +118,7 @@ internal class LivePlayback(private val host: MainActivity) {
     private var relistJob: Job? = null
     private var relisted = false
     private val audioRecovery = LiveAudioRecovery()
+    private val cushion = LiveCushion()
     private var gameBackupJob: Job? = null
     private var gameBackups = ArrayDeque<String>()
     private var audioDecoder: String? = null
@@ -238,7 +241,7 @@ internal class LivePlayback(private val host: MainActivity) {
     private fun createPlayer() {
         player = ExoPlayer.Builder(host)
             .setMediaSourceFactory(androidx.media3.exoplayer.source.DefaultMediaSourceFactory(slowStartHttp()))
-            .setLoadControl(LiveLoadControl())
+            .setLoadControl(LiveLoadControl(cushion))
             .build()
         player.setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true)
         player.addAnalyticsListener(object : AnalyticsListener {
@@ -254,7 +257,7 @@ internal class LivePlayback(private val host: MainActivity) {
                     eventTime.mediaPeriodId != eventTime.currentMediaPeriodId) return
                 val item = player.currentMediaItem ?: return
                 val media = item.localConfiguration ?: return
-                if (!audioRecovery.shouldReconnect(SystemClock.elapsedRealtime()) || !retries.take()) return
+                if (!audioRecovery.shouldReconnect(SystemClock.elapsedRealtime(), audioSinkError) || !retries.take()) return
                 val decoder = audioDecoder ?: "unknown"
                 recovery.post {
                     if (!foreground || !player.playWhenReady || player.currentMediaItem !== item) return@post
@@ -272,6 +275,7 @@ internal class LivePlayback(private val host: MainActivity) {
                 if (!foreground) return
                 when (state) {
                     Player.STATE_BUFFERING -> {
+                        if (playedOnce.value && bufferingSince == null) cushion.interrupted(SystemClock.elapsedRealtime())
                         recovery.removeCallbacks(tryRaw)
                         bufferingSince = SystemClock.elapsedRealtime()
                     }
@@ -370,6 +374,7 @@ internal class LivePlayback(private val host: MainActivity) {
         relisted = false
         retries.reset()
         audioRecovery.reset()
+        cushion.reset()
         playedOnce.value = false
         index.intValue = target
         channel = list[target]
@@ -709,19 +714,5 @@ internal class LivePresentation {
         mode = Mode.Closed
         channelUrl = null
         streamUrl = null
-    }
-}
-
-internal class LiveAudioRecovery {
-    private var retryAfter = 0L
-
-    fun shouldReconnect(now: Long): Boolean {
-        if (now < retryAfter) return false
-        retryAfter = now + 15_000
-        return true
-    }
-
-    fun reset() {
-        retryAfter = 0L
     }
 }
