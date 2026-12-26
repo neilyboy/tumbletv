@@ -144,6 +144,7 @@ internal class LivePlayback(private val host: MainActivity) {
     }
     private var stalledAt: ProgressMark? = null
     private var recovering = false
+    private var freshDecoderJoin = false
     private fun progress(): ProgressMark {
         val frames = if (videoView?.isAttachedToWindow == true && player.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) {
             player.videoDecoderCounters?.let {
@@ -322,6 +323,7 @@ internal class LivePlayback(private val host: MainActivity) {
                             Log.i("TumbleHealth", "retry_ready")
                         }
                         tryingAdaptive = false
+                        freshDecoderJoin = false
                         val now = SystemClock.elapsedRealtime()
                         bufferingSince?.let { struggle.buffered(now, now - it) }
                         bufferingSince = null
@@ -346,6 +348,9 @@ internal class LivePlayback(private val host: MainActivity) {
             }
             override fun onPlayerError(e: PlaybackException) {
                 if (!foreground || liveUrl == null) return
+                if (qualityRequest != null && quality.isEmpty() &&
+                    (e.errorCode == PlaybackException.ERROR_CODE_PARSING_CONTAINER_MALFORMED ||
+                        decoderBoundsFailure(e))) freshDecoderJoin = true
                 qualityJob?.cancel()
                 recovery.removeCallbacks(reconnect)
                 retries.withdraw()
@@ -422,6 +427,7 @@ internal class LivePlayback(private val host: MainActivity) {
         relisted = false
         retries.reset()
         recovering = false
+        freshDecoderJoin = false
         audioRecovery.reset()
         cushion.reset()
         playedOnce.value = false
@@ -453,7 +459,9 @@ internal class LivePlayback(private val host: MainActivity) {
         bufferingSince = null
         audioDecoder = null
         player.stop()
-        player.setMediaItem(MediaItem.Builder().setUri(url).setMimeType(if (hls) MimeTypes.APPLICATION_M3U8 else null)
+        val selected = if (recovering && freshDecoderJoin && !hls)
+            qualityRequest?.decoderRetry(url) ?: url else url
+        player.setMediaItem(MediaItem.Builder().setUri(selected).setMimeType(if (hls) MimeTypes.APPLICATION_M3U8 else null)
             .setLiveConfiguration(MediaItem.LiveConfiguration.Builder()
                 .setTargetOffsetMs(11_000).setMinPlaybackSpeed(1f).setMaxPlaybackSpeed(1f).build())
             .build())
@@ -495,6 +503,7 @@ internal class LivePlayback(private val host: MainActivity) {
     private fun suspendPlayback() {
         stalledAt = null
         recovering = false
+        freshDecoderJoin = false
         retries.withdraw()
         relistJob?.cancel()
         qualityJob?.cancel()
@@ -703,6 +712,9 @@ internal class LivePlayback(private val host: MainActivity) {
         }
     }
 }
+
+internal fun decoderBoundsFailure(error: Throwable): Boolean =
+    generateSequence(error) { it.cause }.take(8).any { it is ArrayIndexOutOfBoundsException }
 
 internal class LiveRetryBudget {
     private var used = 0

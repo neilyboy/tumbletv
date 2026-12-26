@@ -4,6 +4,22 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class RecoveryProgressTest {
+    @Test fun decoderRecoveryKeepsThePinAndNeverChangesOtherSources() {
+        val url = "https://example.test/live/room/fixture/1.ts"
+        val request = ChannelSourceRequest("unused", url)
+        val pin = request.pinned("alternate:1")
+        assertEquals("$url?cm_join=fresh", request.decoderRetry(url))
+        assertEquals("$pin&cm_join=fresh", request.decoderRetry(pin))
+        assertEquals(url, request.streamUrl)
+        for (other in listOf("$url?adaptive=720p", "$url?cm_join=fresh", "$pin&extra=1",
+            "$url#fragment", url.replace("example.test", "other.test"))) {
+            assertEquals(other, request.decoderRetry(other))
+        }
+        val hls = url.replace(".ts", ".m3u8")
+        assertEquals(hls, ChannelSourceRequest("unused",hls).decoderRetry(hls))
+        assertTrue(decoderBoundsFailure(java.io.IOException(ArrayIndexOutOfBoundsException())))
+        assertFalse(decoderBoundsFailure(java.net.SocketTimeoutException()))
+    }
     @Test fun resumedVideoRequiresPositionAndNewFrames() {
         val mark = ProgressMark(1000, 32)
         assertFalse(mark.resumed(ProgressMark(2000, 32)))

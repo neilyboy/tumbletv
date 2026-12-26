@@ -20,6 +20,22 @@ import java.net.URI
 import java.net.URLEncoder
 
 internal data class ChannelSourceRequest(val infoUrl: String, val streamUrl: String) {
+    // Retry only this ChanMesh transport. A selected source stays pinned;
+    // third-party links, HLS and persisted channel URLs are never rewritten.
+    fun decoderRetry(selected: String): String {
+        if (!streamUrl.substringBefore('?').endsWith(".ts") || '#' in selected) return selected
+        val sep = if ('?' in streamUrl) "&" else "?"
+        if (selected != streamUrl) {
+            val prefix = streamUrl + sep + "source="
+            if (!selected.startsWith(prefix) || selected.length == prefix.length ||
+                '&' in selected.substring(prefix.length)) return selected
+        }
+        if (selected.substringAfter('?', "").split('&').any {
+                it.substringBefore('=') in listOf("cm_join", "adaptive")
+            }) return selected
+        return selected + (if ('?' in selected) "&" else "?") + "cm_join=fresh"
+    }
+
     fun pinned(id: String): String = streamUrl + (if ('?' in streamUrl) "&" else "?") +
         "source=" + URLEncoder.encode(id, "UTF-8")
 
