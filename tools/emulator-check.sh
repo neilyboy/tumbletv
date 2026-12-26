@@ -4,6 +4,10 @@ set -euo pipefail
 [[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
 export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
 export ANDROID_SERIAL=emulator-5554
+export ANDROID_USER_HOME="$RUNNER_TEMP/player-android"
+export ANDROID_EMULATOR_HOME="$ANDROID_USER_HOME"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+mkdir -p "$ANDROID_AVD_HOME"
 test -c /dev/kvm
 sudo apt-get update -qq
 sudo apt-get install -y -qq ffmpeg acl
@@ -12,7 +16,9 @@ image='system-images;android-34;default;x86_64'
 sdkmanager emulator "$image" >/dev/null
 emulator -accel-check
 adb start-server
-echo no | avdmanager create avd -n playerTest -k "$image" >/dev/null
+avdmanager create avd -n playerTest -k "$image" -p "$ANDROID_AVD_HOME/playerTest.avd" <<<no
+test -s "$ANDROID_AVD_HOME/playerTest.ini"
+emulator -list-avds | grep -Fx playerTest
 sh tools/pattern.sh "$RUNNER_TEMP/pattern.ts"
 python3 tools/playback_lab.py "$RUNNER_TEMP/pattern.ts" &
 fixture=$!
