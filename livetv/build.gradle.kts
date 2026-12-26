@@ -16,13 +16,14 @@ val releaseStoreFile = System.getenv("TUMBLETV_KEYSTORE_FILE") ?: keystoreProps.
 val releaseStorePassword = System.getenv("TUMBLETV_STORE_PASSWORD") ?: keystoreProps.getProperty("storePassword")
 val releaseKeyAlias = System.getenv("TUMBLETV_KEY_ALIAS") ?: keystoreProps.getProperty("keyAlias")
 val releaseKeyPassword = System.getenv("TUMBLETV_KEY_PASSWORD") ?: keystoreProps.getProperty("keyPassword")
+val playbackLab = providers.gradleProperty("playbackLab").orNull == "true"
 
 android {
     namespace = "tv.vanilla.live"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "tv.vanilla.live"
+        applicationId = if (playbackLab) "tv.vanilla.live.lab" else "tv.vanilla.live"
         minSdk = 26
         targetSdk = 34
         versionCode = ((System.currentTimeMillis() / 1000 - 1767225600) / 60).toInt()
@@ -45,7 +46,8 @@ android {
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            signingConfig = if (playbackLab) signingConfigs.getByName("debug")
+                else signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
     compileOptions {

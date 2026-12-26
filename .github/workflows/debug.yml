@@ -12,3 +12,11 @@ jobs:
           distribution: temurin
           java-version: '17'
       - run: ./gradlew :livetv:testDebugUnitTest :livetv:assembleDebug --no-daemon
+      - name: Build isolated playback lab without release credentials
+        run: ./gradlew :livetv:assembleRelease -PplaybackLab=true --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: playback-lab
+          path: livetv/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 1

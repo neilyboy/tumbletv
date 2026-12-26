@@ -51,7 +51,7 @@
         </receiver>
         <provider
             android:name=".GlanceProvider"
-            android:authorities="tv.vanilla.live.glance"
+            android:authorities="${applicationId}.glance"
             android:exported="true" />
     </application>
 </manifest>
