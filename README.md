@@ -1,5 +1,39 @@
 # TumbleTV
 
+![TumbleTV: Watch on the TV](docs/assets/suite.svg)
+
+[Gander](https://github.com/neilyboy/gander/tree/feat/unified-fleet)  /  [ChanMesh](https://github.com/neilyboy/chanmesh/tree/feat/operations-console)  /  **TumbleTV**
+
+Use a remote to browse, preview and play live TV. Connect a playlist directly or use a ChanMesh login and carry the Gander Home scene into the guide.
+
+**[Complete setup: server to first TV](https://github.com/neilyboy/gander/blob/feat/unified-fleet/HOUSEHOLD.md)** · [Set up the TV](#from-home-to-fullscreen) · [Remote controls](#remote-control-model) · [Recovery lab](tools/README.md)
+
+Each app can run independently. This branch documents the integrated preview; a stable APK or container may have fewer features.
+
+## From Home to fullscreen
+
+1. **Install the player.** Choose a signed APK from [Releases](https://github.com/neilyboy/tumbletv/releases), or use Gander's household build. Keep stable and preview builds separate. An existing install must accept the same signing identity. Do not uninstall to work around a mismatch.
+2. **Choose a source.** On a managed TV enable Live TV in Gander and choose a login. For standalone use [Connect a source](#connect-a-source). A ChanMesh device credential is sufficient. Do not add the original providers again alongside the relay unless you deliberately want independent connections.
+3. **Select a profile.** Set favorites, recents and look preferences. Check the available categories. A hidden row or a local profile preference is not a substitute for server-side account restrictions.
+4. **Pick a guide.** Try Classic, River or Surf. Leave Sports category order at Source order to preserve a curated lineup. Compare the guide to the server after reloading. Missing schedules can be an XMLTV issue even when video works.
+5. **Match Home.** In Gander's Box setup choose a scene, tone, shape, size and clock side. Preview QLauncher and TumbleTV, then apply to a compatible build. Ridge, Slate dark, small circles, visible labels and a left clock form the default Home look. TumbleTV applies the scene and accent to supported surfaces. It does not theme other apps or replace the Android launcher.
+6. **Watch.** Press OK to preview, OK again for fullscreen. In fullscreen use Up/Down to change channel, Left for the channel list, Right for the previous channel, digits for a channel number and Back for the guide. Hold OK on a guide programme for supported actions.
+7. **Explore extras.** Use Favorites and Recents for shortcuts. Multiview can require a separate stream for each distinct channel. Check device decoder capacity and account limits. Movies, series, catch-up and server DVR depend on source support; a Live TV login does not guarantee every service.
+8. **Check recovery.** Let a brief interruption recover before switching channels. In Gander open Household playback to compare actual frames, retry events and relay status. Intentional failure testing belongs in the [offline lab](tools/README.md), not on a subscription.
+
+### What a reconnect means
+
+The integration preview checks both playback position and rendered video frames, with position-only checks for audio. Its watchdog allows extra startup time. When video resumes during a pending watchdog retry, the player can withdraw that retry without spending an attempt. Hard errors are handled separately. Ordinary delayed retries use one-, two- and four-second delays; a period of stable playback replenishes the budget.
+
+| On screen or in Gander | Next step |
+|---|---|
+| Waiting for video | Leave the player open briefly. It is checking whether the existing connection recovers. |
+| Retry avoided | The pending attempt was withdrawn. This is not a second feed. |
+| Ready after retry | Check for moving video and sound. Ready is a player state, not a visual test. |
+| Repeated failure on one channel | Inspect that channel's available sources and guide mapping in ChanMesh. |
+| Trouble across many channels | Check Wi-Fi, tunnel, server and account availability before changing the app. |
+| Appearance did not change | Check the installed player supports the scene command. Reapply appearance without changing logins. |
+
 **A standalone, open-source IPTV player for Android TV and Google TV.**
 
 TumbleTV does not include channels and does not require a particular backend. Connect your own Xtream Codes or M3U source, then browse live TV in fast TV-first guide layouts with profiles, favorites, multiview, optional Movies & Series, and automation hooks for local fleet managers.
