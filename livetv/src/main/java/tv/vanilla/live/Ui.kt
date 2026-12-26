@@ -918,11 +918,21 @@ private fun GuideDetails(ch: Channel?, p: Programme?, schedule: List<Programme>,
     Row(Modifier.fillMaxWidth().height(90.dp).padding(start = 48.dp, end = 24.dp, top = 9.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-            Text(listOfNotNull(ch?.name, p?.let { "${fmtTime(it.start)} – ${fmtTime(it.stop)}" }, left?.let { "$it min left" }).joinToString("   ·   "),
+            Text(listOfNotNull(when {
+                left != null -> "LIVE"
+                p == null -> null
+                p.start > now -> "UPCOMING"
+                else -> "EARLIER"
+            }, ch?.name, p?.let { "${fmtTime(it.start)} – ${fmtTime(it.stop)}" }, left?.let { "$it min left" }).joinToString("   ·   "),
                 color = Palette.sub, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(p?.title ?: ch?.name ?: "No channels in this filter", color = Palette.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(p?.desc?.takeIf { it.isNotBlank() } ?: if (ch == null) "Choose a different group or filter." else "OK to preview   ·   Hold OK for options",
                 color = Palette.sub, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            guideFraction(p, now)?.let { fraction ->
+                Box(Modifier.fillMaxWidth().height(3.dp).background(Palette.sub.copy(alpha = .22f))) {
+                    Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(accent))
+                }
+            }
         }
         if (next != null) {
             Spacer(Modifier.width(20.dp))

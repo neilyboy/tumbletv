@@ -144,6 +144,7 @@ internal class LivePlayback(private val host: MainActivity) {
     }
     private val resetRetries = Runnable { retries.reset() }
     private val reconnect = Runnable {
+        retries.cancelPending()
         if (foreground) reconnectStream()
     }
     private val stallCheck = object : Runnable {
@@ -174,7 +175,7 @@ internal class LivePlayback(private val host: MainActivity) {
     }
 
     private fun scheduleReconnect(message: String) {
-        if (!foreground) return
+        if (!foreground || retries.pending) return
         recovery.removeCallbacks(stallCheck)
         stallWatchdog.reset()
         recovery.removeCallbacks(resetRetries)
@@ -184,13 +185,14 @@ internal class LivePlayback(private val host: MainActivity) {
         bufferingSince?.let { struggle.buffered(now, now - it) }
         bufferingSince = null
         struggle.reconnected(now)
-        if (!retries.take()) {
+        val delayMs = retries.schedule()
+        if (delayMs == null) {
             if (tryGameBackup()) return
             error.value = message
             return
         }
-        error.value = "Reconnecting…"
-        recovery.postDelayed(reconnect, 1_000L)
+        error.value = "Reconnecting · attempt ${retries.attempt} of 3"
+        recovery.postDelayed(reconnect, delayMs)
     }
 
     private fun tryGameBackup(): Boolean {
@@ -280,6 +282,7 @@ internal class LivePlayback(private val host: MainActivity) {
                         bufferingSince = SystemClock.elapsedRealtime()
                     }
                     Player.STATE_READY -> {
+                        retries.cancelPending()
                         tryingAdaptive = false
                         val now = SystemClock.elapsedRealtime()
                         bufferingSince?.let { struggle.buffered(now, now - it) }
@@ -396,6 +399,7 @@ internal class LivePlayback(private val host: MainActivity) {
     }
 
     private fun loadStream(url: String, wait: Long, hls: Boolean = false) {
+        retries.cancelPending()
         recovery.removeCallbacksAndMessages(null)
         stallWatchdog.reset()
         bufferingSince = null
@@ -646,14 +650,25 @@ internal class LivePlayback(private val host: MainActivity) {
 
 internal class LiveRetryBudget {
     private var used = 0
+    val attempt get() = used
+    var pending = false
+        private set
+
+    fun schedule(): Long? {
+        if (!take()) return null
+        pending = true
+        return 1_000L shl (used - 1)
+    }
+
+    fun cancelPending() { pending = false }
 
     fun take(): Boolean {
-        if (used >= 3) return false
+        if (pending || used >= 3) return false
         used++
         return true
     }
 
-    fun reset() { used = 0 }
+    fun reset() { used = 0; pending = false }
 }
 
 internal class LiveStallWatchdog {
