@@ -200,6 +200,7 @@ internal class LivePlayback(private val host: MainActivity) {
 
     private fun scheduleReconnect(message: String, mark: ProgressMark? = null) {
         if (!foreground) return
+        qualityJob?.cancel()
         if (retries.pending) {
             if (mark == null) stalledAt = null
             return
@@ -257,7 +258,6 @@ internal class LivePlayback(private val host: MainActivity) {
                 previousQuality = from
                 quality = next
                 struggle.clear()
-                retries.reset()
                 tryingAdaptive = true
                 loadStream(request.adaptiveUrl(url, next, from), 0L, true)
             } else if (force) {
@@ -288,10 +288,10 @@ internal class LivePlayback(private val host: MainActivity) {
                     eventTime.mediaPeriodId != eventTime.currentMediaPeriodId) return
                 val item = player.currentMediaItem ?: return
                 val media = item.localConfiguration ?: return
-                if (!audioRecovery.shouldReconnect(SystemClock.elapsedRealtime(), audioSinkError) || !retries.take()) return
+                if (!audioRecovery.shouldReconnect(SystemClock.elapsedRealtime(), audioSinkError)) return
                 val decoder = audioDecoder ?: "unknown"
                 recovery.post {
-                    if (!foreground || !player.playWhenReady || player.currentMediaItem !== item) return@post
+                    if (!foreground || !player.playWhenReady || player.currentMediaItem !== item || !retries.take()) return@post
                     qualityJob?.cancel()
                     recovering = true
                     Log.w("LiveTV", "Reconnecting after live audio sink error: ${audioSinkError.javaClass.simpleName} (decoder: $decoder)")
@@ -346,6 +346,10 @@ internal class LivePlayback(private val host: MainActivity) {
             }
             override fun onPlayerError(e: PlaybackException) {
                 if (!foreground || liveUrl == null) return
+                qualityJob?.cancel()
+                recovery.removeCallbacks(reconnect)
+                retries.withdraw()
+                stalledAt = null
                 if (tryingAdaptive) {
                     tryingAdaptive = false
                     quality = ""
@@ -532,6 +536,9 @@ internal class LivePlayback(private val host: MainActivity) {
     }
 
     fun release() {
+        foreground = false
+        qualityJob?.cancel()
+        gameBackupJob?.cancel()
         relistJob?.cancel()
         recovery.removeCallbacksAndMessages(null)
         window.decorView.removeCallbacks(commitTyped)
