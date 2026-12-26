@@ -678,7 +678,7 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
     val downToNow = Modifier.onPreviewKeyEvent { ev ->
         if (ev.key == Key.DirectionDown && ev.type == KeyEventType.KeyDown && rows.isNotEmpty()) runCatching { nowFocus.requestFocus(); true }.getOrDefault(false) else false
     }
-    var focusedProg by remember { mutableStateOf<Pair<Channel, Programme?>?>(null) }
+    var focusedProg by remember(selected, letter, locNet, locState) { mutableStateOf<Pair<Channel, Programme?>?>(null) }
     val gridState = rememberLazyListState()
     val chipFocus = remember { FocusRequester() }
     // Up from the sub-chips and Down from the tabs go to the group chips; plain focus search skipped them.
@@ -688,8 +688,12 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
     var gridFocused by remember { mutableStateOf(false) }
     var previousGroup by rememberSaveable { mutableStateOf(selected) }
     var previousLetter by rememberSaveable { mutableStateOf(letter) }
-    LaunchedEffect(selected, letter) {
-        if (previousGroup != selected || previousLetter != letter) gridState.scrollToItem(0)
+    var previousNetwork by rememberSaveable { mutableStateOf(locNet) }
+    var previousState by rememberSaveable { mutableStateOf(locState) }
+    LaunchedEffect(selected, letter, locNet, locState) {
+        if (previousGroup != selected || previousLetter != letter || previousNetwork != locNet || previousState != locState) gridState.scrollToItem(0)
+        previousNetwork = locNet
+        previousState = locState
         previousGroup = selected
         previousLetter = letter
     }
@@ -711,8 +715,8 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
     // returning from playback and vertical channel movement can then choose the exact programme time.
     var rowSnapshot by remember { mutableStateOf(rows) }
     SideEffect { rowSnapshot = rows }
-    val playingUrl = a.lastChannelUrl()
-    val returnFocusIndex = rows.indexOfFirst { it.url == playingUrl }
+    val playingUrl = lastUrl
+    val returnFocusIndex = remember(rows, playingUrl) { rows.indexOfFirst { it.url == playingUrl } }
     val returnFocus = remember { FocusRequester() }
     var verticalTargetRow by remember { mutableStateOf<Int?>(null) }
     LaunchedEffect(a.guideRestore.intValue) {
@@ -749,13 +753,14 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
     val verticalFocus = remember { FocusRequester() }
     fun moveVertical(fromRow: Int, delta: Int): Boolean {
         if (rows.isEmpty()) return false
-        val target = (fromRow + delta).coerceIn(0, rows.lastIndex)
+        val target = guideJump(fromRow, delta, rows.size, gridState.layoutInfo.visibleItemsInfo.size)
         if (target == fromRow) return false
         verticalTargetRow = target
         return true
     }
-    LaunchedEffect(verticalTargetRow) {
+    LaunchedEffect(verticalTargetRow,rows) {
         val target = verticalTargetRow ?: return@LaunchedEffect
+        if (target !in rows.indices) { verticalTargetRow = null; return@LaunchedEffect }
         val first = gridState.firstVisibleItemIndex
         val visibleCount = gridState.layoutInfo.visibleItemsInfo.size
         if (target < first || target >= first + visibleCount) gridState.scrollToItem((target - 2).coerceAtLeast(0))
@@ -788,14 +793,14 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
                 val sel = g == selected
                 if (sel) DisposableEffect(Unit) { chipOn = true; onDispose { chipOn = false } }
                 Surface(
-                    onClick = { group = g },
+                    onClick = { hovered = null; group = g },
                     modifier = (if (sel) Modifier.focusRequester(chipFocus) else Modifier).onFocusChanged { if (it.isFocused) hovered = g }
                         .jump(if (selected == LOCALS_NATIONAL) netFocus else if (letters.isNotEmpty()) azFocus else if (rows.isNotEmpty()) nowFocus else null, null),
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
+                    shape = ClickableSurfaceDefaults.shape(if (look.scene?.shape == "tile") RoundedCornerShape(8.dp) else RoundedCornerShape(50)),
                     colors = ClickableSurfaceDefaults.colors(
-                        containerColor = if (sel) accent.copy(alpha = 0.85f) else Palette.card,
+                        containerColor = if (sel) accent else Palette.card,
                         focusedContainerColor = Palette.text,
-                        contentColor = Palette.text, focusedContentColor = Palette.bg,
+                        contentColor = if (sel) guideInk(accent) else Palette.text, focusedContentColor = Palette.bg,
                     ),
                     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
                 ) { Text(g, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), maxLines = 1) }
@@ -806,30 +811,29 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
             SubChips(listOf<String?>(null) + networks, locNet, { it ?: "All networks" }, accent, Modifier, down = stateFocus, first = netFocus, up = chipUp) { locNet = it }
             SubChips(listOf<String?>(null) + states, locState, { it ?: "All states" }, accent, downToNow, nowFocus.takeIf { rows.isNotEmpty() }, first = stateFocus) { locState = it }
         }
-        // Detail strip for the focused programme
-        Column(Modifier.fillMaxWidth().height(92.dp).padding(horizontal = 48.dp, vertical = 10.dp)) {
-            val fp = focusedProg
-            if (fp != null) {
-                val p = fp.second
-                Text(p?.title ?: fp.first.name, color = Palette.text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(
-                    listOfNotNull(fp.first.name, p?.let { "${fmtTime(it.start)} – ${fmtTime(it.stop)}" }, p?.desc?.takeIf { it.isNotBlank() }).joinToString("  ·  "),
-                    color = Palette.sub, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis,
-                )
-            }
+        val previewChannel = focusedProg?.first ?: rows.firstOrNull()
+        val schedule = previewChannel?.let { guide[it.tvgId] }.orEmpty()
+        val selection = focusedProg?.second
+        val previewProgramme = remember(schedule, guideTime, windowStart, windowMs, selection) {
+            selection?.let { old -> schedule.firstOrNull { it.start == old.start && it.stop > windowStart && it.start < windowStart + windowMs } }
+                ?:
+            schedule.firstOrNull { it.start <= guideTime && it.stop > guideTime && it.stop > windowStart && it.start < windowStart + windowMs }
+                ?: schedule.firstOrNull { it.stop > windowStart && it.start < windowStart + windowMs }
         }
+        GuideDetails(previewChannel, previewProgramme, schedule, guideTime, accent)
         BoxWithConstraints(Modifier.fillMaxSize().padding(start = 48.dp, end = 24.dp).onFocusChanged { gridFocused = it.hasFocus }) {
-            val chanW = if (look.guideLogos) 210.dp else 160.dp
+            val chanW = (maxWidth * (if (look.guideLogos) .29f else .23f)).coerceIn(164.dp, if (look.guideLogos) 260.dp else 210.dp)
             val gridW = maxWidth - chanW - 8.dp
             val dpPerMs = gridW / windowMs.toFloat()
             Column {
-                Row(Modifier.padding(start = chanW + 8.dp, bottom = 6.dp)) {
+                Row(Modifier.padding(bottom = 6.dp)) {
+                    Text("${rows.size} channels  ·  ${fmtDay(windowStart)}", color = Palette.sub, fontWeight = FontWeight.Medium, fontSize = 13.sp, maxLines = 1, modifier = Modifier.width(chanW + 8.dp))
                     val slots = look.guideHours * 2
                     for (i in 0 until slots) Text(fmtTime(windowStart + i * 30 * 60_000L), color = Palette.sub, fontSize = 13.sp, modifier = Modifier.width(gridW / slots))
                 }
                 LazyColumn(state = gridState, contentPadding = PaddingValues(bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     itemsIndexed(rows, key = { _, ch -> ch.index }) { i, ch ->
-                        GuideRow(a, ch, guide[ch.tvgId], windowStart, windowMs, guideTime, timeAnchor, i, chanW, dpPerMs, accent,
+                        GuideRow(a, ch, guide[ch.tvgId], windowStart, windowMs, guideTime, timeAnchor, i, chanW, dpPerMs, accent, focusedProg?.first?.index == ch.index && gridFocused,
                             nowFocus.takeIf { i == 0 }, returnFocus.takeIf { i == returnFocusIndex }, verticalFocus.takeIf { i == verticalTargetRow }, shift, ::moveVertical) { focused ->
                             focusedProg = focused
                             val p = focused.second
@@ -898,8 +902,8 @@ private fun <T> SubChips(values: List<T>, current: T, label: (T) -> String, acce
                     .onFocusChanged { if (it.isFocused) onPick(v) }.jump(down, up),
                 shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
                 colors = ClickableSurfaceDefaults.colors(
-                    containerColor = if (sel) accent.copy(alpha = 0.6f) else Palette.card, focusedContainerColor = Palette.text,
-                    contentColor = Palette.text, focusedContentColor = Palette.bg,
+                    containerColor = if (sel) accent else Palette.card, focusedContainerColor = Palette.text,
+                    contentColor = if (sel) guideInk(accent) else Palette.text, focusedContentColor = Palette.bg,
                 ),
                 scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
             ) { Text(label(v), fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), maxLines = 1) }
@@ -908,9 +912,35 @@ private fun <T> SubChips(values: List<T>, current: T, label: (T) -> String, acce
 }
 
 @Composable
+private fun GuideDetails(ch: Channel?, p: Programme?, schedule: List<Programme>, now: Long, accent: Color) {
+    val next = remember(schedule,p) { followingProgramme(schedule,p) }
+    val left = guideMinutesLeft(p,now)
+    Row(Modifier.fillMaxWidth().height(90.dp).padding(start = 48.dp, end = 24.dp, top = 9.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(listOfNotNull(ch?.name, p?.let { "${fmtTime(it.start)} – ${fmtTime(it.stop)}" }, left?.let { "$it min left" }).joinToString("   ·   "),
+                color = Palette.sub, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(p?.title ?: ch?.name ?: "No channels in this filter", color = Palette.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(p?.desc?.takeIf { it.isNotBlank() } ?: if (ch == null) "Choose a different group or filter." else "OK to preview   ·   Hold OK for options",
+                color = Palette.sub, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (next != null) {
+            Spacer(Modifier.width(20.dp))
+            Box(Modifier.width(2.dp).height(48.dp).background(accent.copy(alpha = .75f)))
+            Column(Modifier.fillMaxWidth(.28f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text("UP NEXT   ${fmtTime(next.start)}", fontSize = 12.sp, color = Palette.sub, fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(next.title, color = Palette.text, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+private fun guideInk(color: Color) = if (color.luminance() > .179f) Color.Black else Color.White
+
+@Composable
 private fun GuideRow(
     a: MainActivity, ch: Channel, progs: List<Programme>?, windowStart: Long, windowMs: Long, now: Long, focusAnchor: Long, rowIndex: Int,
-    chanW: Dp, dpPerMs: Dp, accent: Color, nowFocus: FocusRequester?, returnFocus: FocusRequester?, verticalFocus: FocusRequester?, shift: (Int) -> Unit,
+    chanW: Dp, dpPerMs: Dp, accent: Color, highlighted: Boolean, nowFocus: FocusRequester?, returnFocus: FocusRequester?, verticalFocus: FocusRequester?, shift: (Int) -> Unit,
     moveVertical: (Int, Int) -> Boolean, onFocus: (Pair<Channel, Programme?>) -> Unit,
 ) {
     // After the timeline moves, keep the cursor in this row on the show at the edge.
@@ -933,6 +963,8 @@ private fun GuideRow(
         else when (ev.key) {
             Key.DirectionUp -> moveVertical(rowIndex, -1)
             Key.DirectionDown -> moveVertical(rowIndex, 1)
+            Key.PageUp, Key.ChannelUp -> moveVertical(rowIndex, -2)
+            Key.PageDown, Key.ChannelDown -> moveVertical(rowIndex, 2)
             else -> false
         }
     }
@@ -946,13 +978,13 @@ private fun GuideRow(
         ?: visible.lastOrNull()
     Row(Modifier.height(a.look.value.rowHeightDp.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(
-            Modifier.width(chanW).fillMaxHeight().clip(RoundedCornerShape(10.dp)).background(Palette.card).padding(horizontal = 10.dp),
+            Modifier.width(chanW).fillMaxHeight().clip(RoundedCornerShape(9.dp)).background(if (highlighted) lerp(Palette.card,accent,.19f) else Palette.card).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (a.look.value.channelNumbers) Text(ch.number, color = Palette.sub, fontSize = 13.sp, modifier = Modifier.width(36.dp))
-            if (a.look.value.guideLogos && ch.logo.isNotBlank()) { AsyncImage(ch.logo, null, Modifier.size(width = 48.dp, height = 32.dp), contentScale = ContentScale.Fit); Spacer(Modifier.width(8.dp)) }
+            if (a.look.value.channelNumbers) Text(ch.number, color = Palette.sub, fontSize = 12.sp, maxLines = 1, modifier = Modifier.width(43.dp))
+            if (a.look.value.guideLogos && ch.logo.isNotBlank()) { AsyncImage(ch.logo, null, Modifier.size(width = 38.dp, height = 30.dp), contentScale = ContentScale.Fit); Spacer(Modifier.width(7.dp)) }
             if (Catchup.supports(ch)) CatchupBadge("Channel has catch-up")
-            Text(ch.name, color = Palette.text, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(ch.name, color = Palette.text, fontSize = 14.sp, fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(8.dp))
         if (visible.isEmpty()) {
