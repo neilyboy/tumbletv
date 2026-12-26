@@ -142,23 +142,47 @@ internal class LivePlayback(private val host: MainActivity) {
             liveUrl?.let { loadStream(it, 0L) }
         }
     }
-    private val resetRetries = Runnable { retries.reset() }
+    private var stalledAt: ProgressMark? = null
+    private var recovering = false
+    private fun progress(): ProgressMark {
+        val frames = if (videoView?.isAttachedToWindow == true && player.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) {
+            player.videoDecoderCounters?.let {
+                it.ensureUpdated()
+                it.renderedOutputBufferCount
+            } ?: 0
+        } else null
+        return ProgressMark(player.currentPosition, frames)
+    }
+    private val resetRetries = Runnable {
+        if (foreground && player.isPlaying && !retries.pending) retries.reset()
+    }
     private val reconnect = Runnable {
-        retries.cancelPending()
-        if (foreground) reconnectStream()
+        val mark = stalledAt
+        stalledAt = null
+        if (!foreground || !player.playWhenReady ||
+            (mark != null && player.playbackSuppressionReason != Player.PLAYBACK_SUPPRESSION_REASON_NONE)) {
+            retries.withdraw()
+            error.value = null
+        } else if (mark != null && player.isPlaying && mark.resumed(progress())) {
+            retries.withdraw()
+            error.value = null
+            Log.i("TumbleHealth", "retry_avoided")
+            recovery.postDelayed(resetRetries, 30_000L)
+            updateStallCheck()
+        } else {
+            retries.cancelPending()
+            struggle.reconnected(SystemClock.elapsedRealtime())
+            recovering = true
+            reconnectStream()
+        }
     }
     private val stallCheck = object : Runnable {
         override fun run() {
             if (!canCheckStall()) return
             val ready = player.playbackState == Player.STATE_READY
-            val frames = if (videoView?.isAttachedToWindow == true && player.currentTracks.isTypeSelected(C.TRACK_TYPE_VIDEO)) {
-                player.videoDecoderCounters?.let {
-                    it.ensureUpdated()
-                    it.renderedOutputBufferCount
-                } ?: 0
-            } else null
-            if (stallWatchdog.sample(SystemClock.elapsedRealtime(), ready, player.currentPosition, frames)) {
-                scheduleReconnect("This channel isn't responding. Try another.")
+            val mark = progress()
+            if (stallWatchdog.sample(SystemClock.elapsedRealtime(), ready, mark.position, mark.frames)) {
+                scheduleReconnect("This channel isn't responding. Try another.", mark)
             } else {
                 recovery.postDelayed(this, 1_000L)
             }
@@ -174,8 +198,12 @@ internal class LivePlayback(private val host: MainActivity) {
         if (canCheckStall()) recovery.post(stallCheck) else stallWatchdog.reset()
     }
 
-    private fun scheduleReconnect(message: String) {
-        if (!foreground || retries.pending) return
+    private fun scheduleReconnect(message: String, mark: ProgressMark? = null) {
+        if (!foreground) return
+        if (retries.pending) {
+            if (mark == null) stalledAt = null
+            return
+        }
         recovery.removeCallbacks(stallCheck)
         stallWatchdog.reset()
         recovery.removeCallbacks(resetRetries)
@@ -184,14 +212,15 @@ internal class LivePlayback(private val host: MainActivity) {
         val now = SystemClock.elapsedRealtime()
         bufferingSince?.let { struggle.buffered(now, now - it) }
         bufferingSince = null
-        struggle.reconnected(now)
         val delayMs = retries.schedule()
         if (delayMs == null) {
+            Log.i("TumbleHealth", "retry_limit")
             if (tryGameBackup()) return
             error.value = message
             return
         }
-        error.value = "Reconnecting · attempt ${retries.attempt} of 3"
+        stalledAt = mark
+        error.value = if (mark != null) "Waiting for video…" else "Reconnecting · attempt ${retries.attempt} of 3"
         recovery.postDelayed(reconnect, delayMs)
     }
 
@@ -264,6 +293,7 @@ internal class LivePlayback(private val host: MainActivity) {
                 recovery.post {
                     if (!foreground || !player.playWhenReady || player.currentMediaItem !== item) return@post
                     qualityJob?.cancel()
+                    recovering = true
                     Log.w("LiveTV", "Reconnecting after live audio sink error: ${audioSinkError.javaClass.simpleName} (decoder: $decoder)")
                     error.value = "Reconnecting…"
                     loadStream(media.uri.toString(), 0L, media.mimeType == MimeTypes.APPLICATION_M3U8)
@@ -282,7 +312,15 @@ internal class LivePlayback(private val host: MainActivity) {
                         bufferingSince = SystemClock.elapsedRealtime()
                     }
                     Player.STATE_READY -> {
-                        retries.cancelPending()
+                        if (retries.pending) {
+                            retries.withdraw()
+                            stalledAt = null
+                            Log.i("TumbleHealth", "retry_avoided")
+                        }
+                        if (recovering) {
+                            recovering = false
+                            Log.i("TumbleHealth", "retry_ready")
+                        }
                         tryingAdaptive = false
                         val now = SystemClock.elapsedRealtime()
                         bufferingSince?.let { struggle.buffered(now, now - it) }
@@ -307,6 +345,7 @@ internal class LivePlayback(private val host: MainActivity) {
                 if (foreground && isPlaying && quality.isNotEmpty()) recovery.postDelayed(tryRaw, 600_000L)
             }
             override fun onPlayerError(e: PlaybackException) {
+                if (!foreground || liveUrl == null) return
                 if (tryingAdaptive) {
                     tryingAdaptive = false
                     quality = ""
@@ -334,6 +373,8 @@ internal class LivePlayback(private val host: MainActivity) {
                 } else if (message == null) scheduleReconnect("Stream unavailable (${e.errorCodeName})")
                 else {
                     recovery.removeCallbacksAndMessages(null)
+                    stalledAt = null
+                    retries.withdraw()
                     error.value = message
                 }
             }
@@ -376,6 +417,7 @@ internal class LivePlayback(private val host: MainActivity) {
         relistJob = null
         relisted = false
         retries.reset()
+        recovering = false
         audioRecovery.reset()
         cushion.reset()
         playedOnce.value = false
@@ -399,6 +441,8 @@ internal class LivePlayback(private val host: MainActivity) {
     }
 
     private fun loadStream(url: String, wait: Long, hls: Boolean = false) {
+        stalledAt = null
+        if (recovering) Log.i("TumbleHealth", "retry_started")
         retries.cancelPending()
         recovery.removeCallbacksAndMessages(null)
         stallWatchdog.reset()
@@ -445,6 +489,10 @@ internal class LivePlayback(private val host: MainActivity) {
     }
 
     private fun suspendPlayback() {
+        stalledAt = null
+        recovering = false
+        retries.withdraw()
+        relistJob?.cancel()
         qualityJob?.cancel()
         recovery.removeCallbacksAndMessages(null)
         stallWatchdog.reset()
@@ -517,7 +565,7 @@ internal class LivePlayback(private val host: MainActivity) {
     fun Status(modifier: Modifier) {
         if (buffering.value || error.value != null) Text(
             error.value ?: if (playedOnce.value) "Buffering…" else "Tuning…", color = Color.White, fontSize = 20.sp,
-            modifier = modifier.clip(RoundedCornerShape(12.dp)).background(Color(0x99000000)).padding(horizontal = 22.dp, vertical = 12.dp),
+            modifier = modifier.clip(RoundedCornerShape(12.dp)).background(Palette.card.copy(alpha = 0.94f)).padding(horizontal = 22.dp, vertical = 12.dp),
         )
     }
 
@@ -604,7 +652,7 @@ internal class LivePlayback(private val host: MainActivity) {
                 Text("${t(now.start)} – ${t(now.stop)}   ${now.title}", color = Color.White, fontSize = 20.sp)
                 val frac = ((System.currentTimeMillis() - now.start).toFloat() / (now.stop - now.start).coerceAtLeast(1)).coerceIn(0f, 1f)
                 Box(Modifier.padding(vertical = 8.dp).width(520.dp).height(4.dp).clip(RoundedCornerShape(2.dp)).background(Color(0x33FFFFFF))) {
-                    Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(Palette.live))
+                    Box(Modifier.fillMaxWidth(frac).fillMaxHeight().background(parseColor(look.accent, Palette.live)))
                 }
                 if (now.desc.isNotBlank()) Text(now.desc, color = Palette.sub, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 900.dp))
             }
@@ -617,16 +665,17 @@ internal class LivePlayback(private val host: MainActivity) {
     private fun ChannelList() {
         val list = Repo.channels
         val selected = currentIndex()
-        val state = rememberLazyListState(initialFirstVisibleItemIndex = (selected - 4).coerceAtLeast(0))
+        val shown = remember(list, host.showAdult) { list.withIndex().filter { allowed(it.value) } }
+        val visibleIndex = shown.indexOfFirst { it.index == selected }.coerceAtLeast(0)
+        val state = rememberLazyListState(initialFirstVisibleItemIndex = (visibleIndex - 4).coerceAtLeast(0))
         val focus = remember { FocusRequester() }
         LaunchedEffect(Unit) { delay(50); runCatching { focus.requestFocus() } }
         LazyColumn(
             state = state,
-            modifier = Modifier.width(460.dp).fillMaxHeight().background(Color(0xEE0B0D12)),
+            modifier = Modifier.width(460.dp).fillMaxHeight().background(Palette.bg.copy(alpha = 0.96f)),
             contentPadding = PaddingValues(vertical = 32.dp, horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            val shown = list.withIndex().filter { allowed(it.value) }
             items(shown, key = { it.value.index }) { (i, c) ->
                 val (now, _) = nowNext(Repo.epg[c.tvgId])
                 Surface(
@@ -638,7 +687,7 @@ internal class LivePlayback(private val host: MainActivity) {
                     Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (look.channelNumbers) Text(c.number.ifBlank { "${i + 1}" }, color = Palette.sub, fontSize = 15.sp, modifier = Modifier.width(52.dp))
                         Column {
-                            Text(c.name, color = if (i == selected) Palette.live else Color.White, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(c.name, color = if (i == selected) parseColor(look.accent, Palette.live) else Color.White, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (now != null) Text(now.title, color = Palette.sub, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }
@@ -661,6 +710,11 @@ internal class LiveRetryBudget {
     }
 
     fun cancelPending() { pending = false }
+
+    fun withdraw() {
+        if (pending) used--
+        pending = false
+    }
 
     fun take(): Boolean {
         if (pending || used >= 3) return false
