@@ -1,5 +1,7 @@
 # TumbleTV playback lab
 
+Android checks also use an ephemeral GitHub-hosted Android 34 emulator. The workflow verifies the separate lab application ID and a Ridge dark scene acknowledgement, then runs all four interruption cases against loopback. This is a device-independent regression check, not evidence of a physical TV, VPN or provider working. The CI helper requires a disposable hosted runner and does not target a household TV.
+
 Run the production player logic against a generated moving test pattern, without changing a saved playlist or touching an IPTV provider. This is a **separate application**, not a test of the installed release signature, a real provider, VPN routing or audible sound. The clip contains a silent audio track.
 
 ## Prepare

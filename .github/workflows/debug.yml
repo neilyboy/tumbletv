@@ -22,3 +22,21 @@ jobs:
           path: livetv/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 1
+  playback:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: playback-lab
+          path: lab
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Run signed-offline lab logic on an isolated Android emulator
+        run: bash tools/emulator-check.sh

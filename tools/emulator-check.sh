@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# CI-only. No real TV, Android account, provider, or release signing material.
+set -euo pipefail
+[[ ${GITHUB_ACTIONS:-} == true && ${RUNNER_ENVIRONMENT:-} == github-hosted ]]
+export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+export ANDROID_SERIAL=emulator-5554
+test -c /dev/kvm
+sudo apt-get update -qq
+sudo apt-get install -y -qq ffmpeg acl
+sudo setfacl -m "u:$(id -un):rw" /dev/kvm
+image='system-images;android-34;default;x86_64'
+sdkmanager "$image" >/dev/null
+echo no | avdmanager create avd -n playerTest -k "$image" >/dev/null
+sh tools/pattern.sh "$RUNNER_TEMP/pattern.ts"
+python3 tools/playback_lab.py "$RUNNER_TEMP/pattern.ts" &
+fixture=$!
+emulator -avd playerTest -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -cores 2 -memory 2048 >"$RUNNER_TEMP/emulator.log" 2>&1 &
+vm=$!
+trap 'kill "$vm" "$fixture" 2>/dev/null || true' EXIT
+timeout 180 adb -s "$ANDROID_SERIAL" wait-for-device
+for i in {1..120}; do
+  if [[ $(adb shell getprop sys.boot_completed | tr -d '\r') == 1 ]]; then break; fi
+  kill -0 "$vm" "$fixture"
+  sleep 2
+done
+test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+test "$(adb shell getprop ro.kernel.qemu | tr -d '\r')" = 1
+LAB_EXPECTED_SERIAL=$(adb shell getprop ro.serialno | tr -d '\r')
+export LAB_EXPECTED_SERIAL
+test -n "$LAB_EXPECTED_SERIAL"
+adb shell input keyevent KEYCODE_WAKEUP
+adb shell wm dismiss-keyguard
+adb shell wm size 720x1280
+adb shell wm density 240
+apks=(lab/*.apk)
+test "${#apks[@]}" = 1
+test "$(apkanalyzer manifest application-id "${apks[0]}")" = tv.vanilla.live.lab
+adb install "${apks[0]}"
+adb shell am broadcast --include-stopped-packages -a tv.vanilla.live.HOME_STYLE -n tv.vanilla.live.lab/tv.vanilla.live.HomeStyleReceiver --es palette slate --es rgb F1F2F4 --es sceneStyle ridge:dark:circle:s:left | grep -F GANDER_SCENE_OK
+python3 tools/check_playback.py
