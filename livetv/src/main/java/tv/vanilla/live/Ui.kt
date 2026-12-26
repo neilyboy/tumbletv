@@ -140,7 +140,19 @@ fun LiveApp(a: MainActivity) {
     }
     val d = LocalDensity.current
     CompositionLocalProvider(LocalDensity provides Density(d.density * look.scale * BASE_SCALE, d.fontScale * look.text)) {
-    Box(Modifier.fillMaxSize().background(backdrop(look, accent))) {
+    val scene = look.scene
+    val ground = Palette.bg
+    Box(Modifier.fillMaxSize().background(remember(look.background, accent, ground) { backdrop(look, accent, ground) })) {
+        if (scene != null && !fullscreen) {
+            val opacity = when (scene.tone) { "light" -> 0.46f; "color" -> 0.38f; else -> 0.22f }
+            val filter = remember(scene.tone) {
+                if (scene.tone == "color") null else androidx.compose.ui.graphics.ColorFilter.colorMatrix(
+                    androidx.compose.ui.graphics.ColorMatrix().apply { setToSaturation(0f) })
+            }
+            AsyncImage(scene.art, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = opacity, colorFilter = filter)
+            val scrim = remember(ground) { Brush.verticalGradient(listOf(ground.copy(alpha = .67f), ground.copy(alpha = .22f), ground.copy(alpha = .94f))) }
+            Box(Modifier.fillMaxSize().background(scrim))
+        }
         if (look.background == "home") AsyncImage("$HOME_WALL?t=${a.resumeTick.intValue}", null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = look.wallOpacity / 100f)
         a.sourceForm.value?.let { SourceForm(a, it, accent) }
         if (a.status.value == "setup") { SetupScreen(a, accent); return@Box }
@@ -152,7 +164,7 @@ fun LiveApp(a: MainActivity) {
         if (a.showPicker.value) { ProfilePicker(a); return@Box }
         if (!fullscreen) Column(Modifier.fillMaxSize()) {
             val tabs = Tab.entries.filter { c?.vodSources?.isNotEmpty() == true || (it != Tab.Movies && it != Tab.Series) }
-            TopBar(tabs, tab, accent, a.profile.value, a.profileIndex(), tabReq, a.tabDown.value, { topFocused = it }, { a.cycleProfile() }, ::pickTab)
+            TopBar(scene, tabs, tab, accent, a.profile.value, a.profileIndex(), tabReq, a.tabDown.value, { topFocused = it }, { a.cycleProfile() }, ::pickTab)
             val s = a.status.value
             if (s.isNotBlank()) Text(s, color = Palette.sub, fontSize = 16.sp, modifier = Modifier.padding(horizontal = 48.dp, vertical = 4.dp))
             if (preview) Box(Modifier.fillMaxWidth().height(158.dp).onGloballyPositioned {
@@ -206,18 +218,29 @@ fun LiveApp(a: MainActivity) {
 }
 
 @Composable
-private fun TopBar(tabs: List<Tab>, tab: Tab, accent: Color, profile: Profile, profileIdx: Int, req: Map<Tab, FocusRequester>, down: FocusRequester?, onFocusIn: (Boolean) -> Unit, onProfile: () -> Unit, onTab: (Tab) -> Unit) {
+private fun BarClock(compact: Boolean) {
     var now by remember { mutableStateOf(LocalDateTime.now()) }
-    LaunchedEffect(Unit) { while (true) { now = LocalDateTime.now(); delay(15_000) } }
+    LaunchedEffect(Unit) { while (true) { now = LocalDateTime.now(); delay(60_000L - System.currentTimeMillis() % 60_000L) } }
+    Text(now.format(timeFmt), color = if (compact) Palette.text else Palette.sub, fontSize = if (compact) 15.sp else 20.sp, maxLines = 1)
+}
+
+@Composable
+private fun TopBar(scene: SceneStyle?, tabs: List<Tab>, tab: Tab, accent: Color, profile: Profile, profileIdx: Int, req: Map<Tab, FocusRequester>, down: FocusRequester?, onFocusIn: (Boolean) -> Unit, onProfile: () -> Unit, onTab: (Tab) -> Unit) {
+    val chip = if (scene?.shape == "tile") RoundedCornerShape(7.dp) else RoundedCornerShape(50)
+    val inset = when (scene?.size) { "s" -> 9.dp; "l" -> 16.dp; else -> 13.dp }
     Row(
         Modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, top = 16.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        if (scene?.clock == "left") {
+            BarClock(true)
+            Spacer(Modifier.padding(horizontal = 14.dp).width(1.dp).height(18.dp).background(Palette.sub.copy(alpha = .45f)))
+        }
         Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
             listOf(12, 21, 15).forEach { h -> Box(Modifier.width(4.dp).height(h.dp).clip(CircleShape).background(accent)) }
         }
         Spacer(Modifier.width(10.dp))
-        Text(stringResource(R.string.app_name), color = Palette.text, fontSize = 20.sp, fontWeight = FontWeight.Black, maxLines = 1)
+        if (scene == null) Text(stringResource(R.string.app_name), color = Palette.text, fontSize = 20.sp, fontWeight = FontWeight.Black, maxLines = 1)
         Spacer(Modifier.width(16.dp))
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).onFocusChanged { onFocusIn(it.hasFocus) }.focusRestorer { req.getValue(tab) }.focusGroup()) {
         tabs.forEach { t ->
@@ -225,7 +248,7 @@ private fun TopBar(tabs: List<Tab>, tab: Tab, accent: Color, profile: Profile, p
             Surface(
                 onClick = { onTab(t) },
                 modifier = Modifier.padding(end = 8.dp).focusRequester(req.getValue(t)).onFocusChanged { if (it.isFocused) onTab(t) }.jump(down, null),
-                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
+                shape = ClickableSurfaceDefaults.shape(chip),
                 colors = ClickableSurfaceDefaults.colors(
                     containerColor = if (selected) accent.copy(alpha = 0.16f) else Color.Transparent,
                     focusedContainerColor = accent,
@@ -234,7 +257,7 @@ private fun TopBar(tabs: List<Tab>, tab: Tab, accent: Color, profile: Profile, p
                 ),
                 scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
             ) {
-                Column(Modifier.padding(horizontal = 13.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(Modifier.padding(horizontal = inset, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(t.label, fontSize = 16.sp, maxLines = 1, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
                 }
             }
@@ -254,7 +277,7 @@ private fun TopBar(tabs: List<Tab>, tab: Tab, accent: Color, profile: Profile, p
                 Text(profile.name, modifier = Modifier.widthIn(max = 112.dp), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
-        Text(now.format(timeFmt), color = Palette.sub, fontSize = 20.sp)
+        if (scene?.clock != "left") BarClock(scene != null)
     }
 }
 
@@ -290,8 +313,8 @@ private fun HomeTab(a: MainActivity, c: LiveConfig?, accent: Color) {
     }
     val favChans = remember(chans, favs) { chans.filter { it.name in favs } }
     val recentNames = a.recents.value
-    val recentChans = remember(chans, recentNames) {
-        val byName = chans.associateBy { it.name }
+    val byName = remember(chans) { chans.associateBy { it.name } }
+    val recentChans = remember(byName, recentNames) {
         recentNames.mapNotNull { byName[it] }.filter { !isAdultGroup(it.group) }
     }
     val first = remember { FocusRequester() }
@@ -608,9 +631,10 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
         }
         return
     }
-    val groupNames = remember(chans, favs, profile, showAdult, favoritesOnly, a.sportsOrder.intValue, a.games.value) {
+    val index = remember(chans) { guideIndex(chans) }
+    val groupNames = remember(index, favs.isNotEmpty(), profile, showAdult, favoritesOnly, a.sportsOrder.intValue, a.games.value.any { it.state == "in" }, sportsKeys) {
         if (favoritesOnly) return@remember listOf("★ Favorites")
-        val all = chans.map { if (isLocalVariantGroup(it.group)) LOCALS_NATIONAL else it.group }.distinct().filter { showAdult || !isAdultGroup(it) }
+        val all = index.keys.filter { showAdult || !isAdultGroup(it) }
         val ordered = orderedChannelGroups(all, profile.groups, sportsKeys, a.sportsOrder.intValue, a.games.value.any { it.state == "in" })
         val list = buildList {
             if (favs.isNotEmpty()) add("★ Favorites")
@@ -620,11 +644,12 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
         list
     }
     var group by rememberSaveable { mutableStateOf<String?>(null) }
-    val lastGroup = remember(chans) { chans.firstOrNull { it.url == a.lastChannelUrl() }?.group?.let { if (isLocalVariantGroup(it)) LOCALS_NATIONAL else it } }
+    val lastUrl = a.lastChannelUrl()
+    val lastGroup = remember(chans,lastUrl) { chans.firstOrNull { it.url == lastUrl }?.group?.let { if (isLocalVariantGroup(it)) LOCALS_NATIONAL else it } }
     val selected = group?.takeIf { it in groupNames } ?: lastGroup?.takeIf { it in groupNames } ?: groupNames.firstOrNull()
     var locNet by rememberSaveable { mutableStateOf<String?>(null) }
     var locState by rememberSaveable { mutableStateOf<String?>(null) }
-    val nationals = remember(chans) { chans.filter { isLocalVariantGroup(it.group) } }
+    val nationals = index[LOCALS_NATIONAL].orEmpty()
     val networks = remember(nationals) { nationals.mapNotNull { localNetwork(it.name) }.distinct().sortedBy { LOCAL_NETWORKS.indexOf(it) } }
     val states = remember(nationals) { nationals.mapNotNull { localGroupState(it.group) }.distinct().sorted() }
     var letter by rememberSaveable(selected) { mutableStateOf<String?>(null) }
@@ -632,7 +657,7 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
         when (selected) {
             "★ Favorites" -> chans.filter { it.name in favs }
             LOCALS_NATIONAL -> nationals.filter { (locNet == null || localNetwork(it.name) == locNet) && (locState == null || localGroupState(it.group) == locState) }
-            else -> chans.filter { it.group == selected }
+            else -> index[selected].orEmpty()
         }
     }
     // Big groups (24/7 and the like) get an A–Z row; the letter skips prefixes such as "24/7".
@@ -831,6 +856,8 @@ fun titleLetter(name: String): String = titleKey(name).firstOrNull()?.uppercaseC
 const val LOCALS_PREFIX = "Locals — "
 const val CHANMESH_LOCALS_PREFIX = "US Locals / "
 const val LOCALS_NATIONAL = "Locals National"
+internal fun guideIndex(channels: List<Channel>): Map<String, List<Channel>> =
+    channels.groupBy { if (isLocalVariantGroup(it.group)) LOCALS_NATIONAL else it.group }
 private val LOCAL_NETWORKS = listOf("ABC", "CBS", "NBC", "FOX", "PBS", "CW", "My", "IND")
 private val LOCAL_NET_RE = Regex(""":\s*(ABC|CBS|NBC|FOX|PBS|CW|My|IND)\b""")
 
@@ -913,7 +940,7 @@ private fun GuideRow(
         if (target && verticalFocus != null) Modifier.focusRequester(verticalFocus) else Modifier
     )
     val end = windowStart + windowMs
-    val visible = progs.orEmpty().filter { it.stop > windowStart && it.start < end }
+    val visible = remember(progs, windowStart, end) { progs.orEmpty().filter { it.stop > windowStart && it.start < end } }
     val anchorTarget = visible.firstOrNull { it.start <= focusAnchor && it.stop > focusAnchor }
         ?: visible.firstOrNull { it.stop > focusAnchor }
         ?: visible.lastOrNull()

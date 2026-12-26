@@ -21,6 +21,7 @@ data class Look(
     val channelNumbers: Boolean = false,
     /** How strongly Home's wallpaper shows through when background is "home", in percent. */
     val wallOpacity: Int = 50,
+    val scene: SceneStyle? = null,
 ) {
     val rowHeightDp get() = listOf(50, 62, 80)[rows.coerceIn(0, 2)]
 

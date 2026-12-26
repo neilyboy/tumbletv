@@ -315,11 +315,11 @@ class MainActivity : ComponentActivity() {
     fun setLook(l: Look) {
         if (l.accent != look.value.accent || l.background != look.value.background) {
             getSharedPreferences("home_style", MODE_PRIVATE).edit().clear().apply()
-            baseLook = l
+            baseLook = l.copy(scene = null)
         } else {
-            baseLook = l.copy(accent = baseLook.accent, background = baseLook.background)
+            baseLook = l.copy(accent = baseLook.accent, background = baseLook.background, scene = null)
         }
-        look.value = l
+        look.value = homeLook(baseLook)
         if (!showAdult && livePlayback.channel?.let { isAdultGroup(it.group) } == true) livePlayback.close()
         Palette.apply(l)
         baseLook.save(this)
