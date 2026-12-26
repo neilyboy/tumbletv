@@ -45,7 +45,7 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "extractor-names.pro")
             signingConfig = if (playbackLab) signingConfigs.getByName("debug")
                 else signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }

@@ -14,6 +14,8 @@ jobs:
       - run: ./gradlew :livetv:testDebugUnitTest :livetv:assembleDebug --no-daemon
       - name: Build isolated playback lab without release credentials
         run: ./gradlew :livetv:assembleRelease -PplaybackLab=true --no-daemon
+      - name: Verify transport parser names in the optimized lab
+        run: python3 tools/check_extractor_names.py livetv/build/outputs/mapping/release/mapping.txt
       - uses: actions/upload-artifact@v4
         with:
           name: playback-lab

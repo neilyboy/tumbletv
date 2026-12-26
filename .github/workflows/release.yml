@@ -61,6 +61,10 @@ jobs:
           TUMBLETV_KEY_PASSWORD: ${{ secrets.TUMBLETV_KEY_PASSWORD }}
         run: ./gradlew :livetv:testDebugUnitTest :livetv:assembleRelease --no-daemon
 
+      - name: Verify transport parser names before publication
+        if: ${{ hashFiles('tools/check_extractor_names.py') != '' }}
+        run: python3 tools/check_extractor_names.py livetv/build/outputs/mapping/release/mapping.txt
+
       - name: Verify and stage APK
         run: |
           apk=$(ls livetv/build/outputs/apk/release/*.apk | head -1)
