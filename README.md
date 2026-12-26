@@ -6,6 +6,8 @@
 
 Use a remote to browse, preview and play live TV. Connect a playlist directly or use a ChanMesh login and carry the Gander Home scene into the guide.
 
+Building the whole system? The [Home TV Ubuntu installer](https://github.com/neilyboy/gander/blob/feat/unified-fleet/UBUNTU.md) stages the signed household player and matching launcher on the controller. Gander installs the APK on the TV after pairing. It does not run the Android player on Ubuntu.
+
 **[Complete setup: server to first TV](https://github.com/neilyboy/gander/blob/feat/unified-fleet/HOUSEHOLD.md)** · [Set up the TV](#from-home-to-fullscreen) · [Remote controls](#remote-control-model) · [Recovery lab](tools/README.md)
 
 Each app can run independently. This branch documents the integrated preview; a stable APK or container may have fewer features.
