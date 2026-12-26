@@ -6,6 +6,10 @@ on:
       tag:
         description: Release tag, for example v0.1.0
         required: true
+      artifact_only:
+        description: Stage a verified APK for manual publication from an existing tag
+        type: boolean
+        default: false
   push:
     tags:
       - 'v*'
@@ -37,6 +41,9 @@ jobs:
           if [ -n "$remote_tag" ]; then
             git fetch --depth=1 origin "+refs/tags/$TAG:refs/tags/$TAG"
             git checkout --detach "refs/tags/$TAG"
+          elif [[ "${{ inputs.artifact_only }}" == true ]]; then
+            echo "Manual staging requires an existing tag" >&2
+            exit 1
           fi
           echo "RELEASE_TARGET=$(git rev-parse HEAD)" >> "$GITHUB_ENV"
 
@@ -72,7 +79,16 @@ jobs:
           "$signer" verify --print-certs "$apk"
           cp "$apk" "TumbleTV-${TAG}.apk"
 
+      - name: Retain only the verified public APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: signed-player
+          path: TumbleTV-${{ env.TAG }}.apk
+          if-no-files-found: error
+          retention-days: 1
+
       - name: Publish GitHub release
+        if: ${{ !inputs.artifact_only }}
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
