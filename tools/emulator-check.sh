@@ -9,15 +9,25 @@ sudo apt-get update -qq
 sudo apt-get install -y -qq ffmpeg acl
 sudo setfacl -m "u:$(id -un):rw" /dev/kvm
 image='system-images;android-34;default;x86_64'
-sdkmanager "$image" >/dev/null
+sdkmanager emulator "$image" >/dev/null
+emulator -accel-check
+adb start-server
 echo no | avdmanager create avd -n playerTest -k "$image" >/dev/null
 sh tools/pattern.sh "$RUNNER_TEMP/pattern.ts"
 python3 tools/playback_lab.py "$RUNNER_TEMP/pattern.ts" &
 fixture=$!
-emulator -avd playerTest -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -cores 2 -memory 2048 >"$RUNNER_TEMP/emulator.log" 2>&1 &
+emulator -avd playerTest -port 5554 -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader -cores 2 -memory 2048 >"$RUNNER_TEMP/emulator.log" 2>&1 &
 vm=$!
 trap 'kill "$vm" "$fixture" 2>/dev/null || true' EXIT
-timeout 180 adb -s "$ANDROID_SERIAL" wait-for-device
+for i in {1..90}; do
+  if ! kill -0 "$vm" 2>/dev/null; then
+    grep -Ei 'ERROR|FATAL|PANIC|not found|unsupported|failed' "$RUNNER_TEMP/emulator.log" | tail -12
+    exit 1
+  fi
+  if [[ $(adb get-state 2>/dev/null || true) == device ]]; then break; fi
+  sleep 2
+done
+adb get-state
 for i in {1..120}; do
   if [[ $(adb shell getprop sys.boot_completed | tr -d '\r') == 1 ]]; then break; fi
   kill -0 "$vm" "$fixture"
