@@ -13,7 +13,7 @@ class HomeStyleReceiver : BroadcastReceiver() {
         val edit = context.getSharedPreferences("home_style", Context.MODE_PRIVATE).edit()
         when {
             palette == "reset" -> edit.clear()
-            palette in listOf("midnight", "glacier", "ember") && rgb.matches(Regex("[0-9a-fA-F]{6}")) ->
+            palette in listOf("midnight", "glacier", "ember", "slate") && rgb.matches(Regex("[0-9a-fA-F]{6}")) ->
                 edit.putString("palette", "gander $palette").putString("accent", "#$rgb")
             else -> return
         }
