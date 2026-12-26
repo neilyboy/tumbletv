@@ -4,6 +4,9 @@ package tv.vanilla.live
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -106,7 +109,7 @@ fun LiveApp(a: MainActivity) {
     val c = a.config.value
     val look = a.look.value
     val accentHex = look.accent.ifBlank { c?.accent.orEmpty() }
-    val accent = parseColor(accentHex.takeUnless { it.trim().removePrefix("#").equals("E5484D", ignoreCase = true) }.orEmpty(), Palette.live)
+    val accent = parseColor(accentHex.takeUnless { look.accent.isBlank() && it.trim().removePrefix("#").equals("E5484D", ignoreCase = true) }.orEmpty(), Palette.live)
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     val live = a.livePlayback
     val mode = live.presentation.mode
@@ -207,14 +210,16 @@ private fun TopBar(tabs: List<Tab>, tab: Tab, accent: Color, profile: Profile, p
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(Unit) { while (true) { now = LocalDateTime.now(); delay(15_000) } }
     Row(
-        Modifier.fillMaxWidth().padding(start = 48.dp, end = 48.dp, top = 24.dp, bottom = 12.dp),
+        Modifier.fillMaxWidth().padding(start = 32.dp, end = 32.dp, top = 16.dp, bottom = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.size(10.dp).clip(CircleShape).background(accent))
+        Row(horizontalArrangement = Arrangement.spacedBy(3.dp), verticalAlignment = Alignment.CenterVertically) {
+            listOf(12, 21, 15).forEach { h -> Box(Modifier.width(4.dp).height(h.dp).clip(CircleShape).background(accent)) }
+        }
         Spacer(Modifier.width(10.dp))
         Text(stringResource(R.string.app_name), color = Palette.text, fontSize = 20.sp, fontWeight = FontWeight.Black, maxLines = 1)
-        Spacer(Modifier.width(24.dp))
-        Row(Modifier.onFocusChanged { onFocusIn(it.hasFocus) }.focusRestorer { req.getValue(tab) }.focusGroup()) {
+        Spacer(Modifier.width(16.dp))
+        Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).onFocusChanged { onFocusIn(it.hasFocus) }.focusRestorer { req.getValue(tab) }.focusGroup()) {
         tabs.forEach { t ->
             val selected = t == tab
             Surface(
@@ -222,21 +227,20 @@ private fun TopBar(tabs: List<Tab>, tab: Tab, accent: Color, profile: Profile, p
                 modifier = Modifier.padding(end = 8.dp).focusRequester(req.getValue(t)).onFocusChanged { if (it.isFocused) onTab(t) }.jump(down, null),
                 shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
                 colors = ClickableSurfaceDefaults.colors(
-                    containerColor = Color.Transparent,
-                    focusedContainerColor = Palette.text,
+                    containerColor = if (selected) accent.copy(alpha = 0.16f) else Color.Transparent,
+                    focusedContainerColor = accent,
                     contentColor = if (selected) Palette.text else Palette.sub,
-                    focusedContentColor = Palette.bg,
+                    focusedContentColor = if (accent.luminance() > 0.18f) Color.Black else Color.White,
                 ),
                 scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
             ) {
-                Column(Modifier.padding(horizontal = 18.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(t.label, fontSize = 17.sp, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
-                    Box(Modifier.padding(top = 3.dp).size(width = 18.dp, height = 2.dp).background(if (selected) accent else Color.Transparent))
+                Column(Modifier.padding(horizontal = 13.dp, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(t.label, fontSize = 16.sp, maxLines = 1, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
                 }
             }
         }
         }
-        Spacer(Modifier.weight(1f))
+        Spacer(Modifier.width(12.dp))
         Surface(
             onClick = onProfile,
             modifier = Modifier.padding(end = 20.dp),
@@ -247,7 +251,7 @@ private fun TopBar(tabs: List<Tab>, tab: Tab, accent: Color, profile: Profile, p
             Row(Modifier.padding(start = 5.dp, end = 16.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                 Avatar(profile, profileIdx, 24.dp)
                 Spacer(Modifier.width(9.dp))
-                Text(profile.name, fontSize = 15.sp, maxLines = 1, softWrap = false)
+                Text(profile.name, modifier = Modifier.widthIn(max = 112.dp), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         Text(now.format(timeFmt), color = Palette.sub, fontSize = 20.sp)
@@ -955,9 +959,9 @@ private fun GuideCell(title: String, sub: String, width: Dp, airing: Boolean, ac
         modifier = modifier.width(width.coerceAtLeast(8.dp)).fillMaxHeight().onFocusChanged { if (it.isFocused) onFocus() },
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (airing) Color(0xFF232838) else Palette.card,
-            focusedContainerColor = Palette.text,
-            contentColor = Palette.text, focusedContentColor = Palette.bg,
+            containerColor = if (airing) lerp(Palette.card, accent, 0.12f) else Palette.card,
+            focusedContainerColor = accent,
+            contentColor = Palette.text, focusedContentColor = if (accent.luminance() > 0.18f) Color.Black else Color.White,
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
     ) {

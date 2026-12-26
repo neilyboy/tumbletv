@@ -289,6 +289,13 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    private var baseLook = Look()
+    private fun applyAppearance(base: Look) {
+        baseLook = base
+        look.value = homeLook(base)
+        Palette.apply(look.value)
+    }
+
     override fun onResume() {
         super.onResume()
         resumeTick.intValue++
@@ -299,16 +306,23 @@ class MainActivity : ComponentActivity() {
         if (SharedPrefs.changed && ::settings.isInitialized) {
             SharedPrefs.changed = false
             favorites.value = settings.favoritesFor(profile.value.name)
-            Look.load(this)?.let { look.value = it; Palette.apply(it) }
+            Look.load(this)?.let { baseLook = it }
         }
+        applyAppearance(baseLook)
         resume.value = ResumeStore.all(this, profile.value.name)
     }
 
     fun setLook(l: Look) {
+        if (l.accent != look.value.accent || l.background != look.value.background) {
+            getSharedPreferences("home_style", MODE_PRIVATE).edit().clear().apply()
+            baseLook = l
+        } else {
+            baseLook = l.copy(accent = baseLook.accent, background = baseLook.background)
+        }
         look.value = l
         if (!showAdult && livePlayback.channel?.let { isAdultGroup(it.group) } == true) livePlayback.close()
         Palette.apply(l)
-        l.save(this)
+        baseLook.save(this)
     }
 
     fun toggleAdult() {
@@ -493,7 +507,7 @@ class MainActivity : ComponentActivity() {
             setProfile(c.profiles.firstOrNull { it.name == settings.profile } ?: c.profiles.first())
             if (!askedProfile && c.askProfile && c.profiles.size > 1) { askedProfile = true; showPicker.value = true }
             val l = Look.load(this@MainActivity) ?: Look.fromJson(runCatching { org.json.JSONObject(cfgText ?: "{}").optJSONObject("livetv")?.optJSONObject("look") }.getOrNull())
-            look.value = l; Palette.apply(l)
+            applyAppearance(l)
             val feeds = c.feeds()
             val feedsKey = Repo.feedsKey(feeds)
             Repo.selectFeeds(feedsKey)

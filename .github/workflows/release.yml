@@ -73,7 +73,9 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           asset="TumbleTV-${TAG}.apk"
-          if gh release view "$TAG" >/dev/null 2>&1; then
+          if [[ "$TAG" == *-rc.* ]]; then
+            gh release create "$TAG" "$asset" --prerelease --latest=false --title "TumbleTV $TAG" --notes "Gander appearance pilot. Test on a single idle TV before wider use." --target "$RELEASE_TARGET"
+          elif gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$asset" --clobber
           else
             gh release create "$TAG" "$asset" --title "TumbleTV $TAG" --generate-notes --target "$RELEASE_TARGET"
