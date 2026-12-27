@@ -4,8 +4,53 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import okhttp3.mockwebserver.MockResponse
+import okhttp3.mockwebserver.MockWebServer
+import java.util.concurrent.TimeUnit
 
 class GameReadinessTest {
+    private val legacy = """[{"Primary":false,"Measured":true,"WatchedSeconds":90,"Failures":2,"Stalls":0}]"""
+
+    @Test fun loadingIsNotEvidenceOfAMissingMatch() {
+        assertEquals("Guide loading", guideNotice(true, true))
+        assertEquals("Guide unavailable", guideNotice(false, true))
+        assertEquals(null, guideNotice(true, false))
+        assertEquals(null, guideNotice(false, false))
+    }
+
+    @Test fun badRelayDataCannotPretendToBeAHealthySource() {
+        assertEquals(2.0, parseReadiness(legacy).single().failures, .001)
+        val current = legacy.replace("90,", """90,"Recent":0.25,"Verified":false,""")
+        assertEquals(.25, parseReadiness(current).single().failures, .001)
+        assertEquals(-200, readinessScore(parseReadiness(current)))
+        listOf("not-json", "[{}]", "[null]", legacy.replace("90", "-1"),
+            current.replace("0.25", "-0.01"), current.replace("false", "\"true\"")).forEach {
+            assertTrue(runCatching { parseReadiness(it) }.isFailure)
+        }
+    }
+
+    @Test fun localRelayRejectsRedirectOversizeAndSlowTrickle() {
+        MockWebServer().use { server ->
+            server.start()
+            val url = server.url("/channel-sources/1").toString()
+            server.enqueue(MockResponse().setBody(legacy))
+            assertEquals(90L, fetchReadiness(url).single().watchedSeconds)
+            server.enqueue(MockResponse().setResponseCode(302).addHeader("Location", server.url("/ignore")))
+            assertTrue(runCatching { fetchReadiness(url) }.isFailure)
+            assertEquals(2, server.requestCount)
+            server.enqueue(MockResponse().setBody(legacy + " ".repeat(262145)))
+            assertTrue(runCatching { fetchReadiness(url) }.isFailure)
+            server.enqueue(MockResponse().setBody(legacy).throttleBody(4, 180, TimeUnit.MILLISECONDS))
+            val start = System.nanoTime()
+            assertTrue(runCatching { fetchReadiness(url) }.isFailure)
+            assertTrue(System.nanoTime() - start < 2_500_000_000L)
+        }
+    }
+
+    @Test fun readinessDoesNotPromoteAnotherLanguageOverPreferredGuideMatch() {
+        val picks = listOf(pick(1, "Network"), pick(2, "FRCAN: Local", 118))
+        assertEquals(picks, orderByReadiness(picks, mapOf(picks.last().channel.url to 1000)))
+    }
     private fun ch(index: Int, name: String) =
         Channel(index, name, index.toString(), "chanmesh.$index", "", "Sports", "http://relay.test/live/u/p/$index.ts")
     private fun pick(index: Int, name: String, score: Int = 130) = GameStreamCandidate(ch(index, name), score, "guide matchup", Long.MAX_VALUE)

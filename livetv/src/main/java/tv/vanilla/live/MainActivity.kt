@@ -66,6 +66,7 @@ class MainActivity : ComponentActivity() {
     }
     val epg = mutableStateOf<Map<String, List<Programme>>>(emptyMap())
     internal val gameScans = GameScans()
+    internal val guideLoading = mutableStateOf(true)
     val games = mutableStateOf<List<Game>>(emptyList())
     val favorites = mutableStateOf<Set<String>>(emptySet())
     val status = mutableStateOf("Loading…")
@@ -530,6 +531,8 @@ class MainActivity : ComponentActivity() {
     /** [force] skips the cached lineup and guide, e.g. after new settings or a manual reload. */
     fun reload(force: Boolean = false) {
         lifecycleScope.launch { reloadLock.withLock {
+            guideLoading.value = true
+            try {
             status.value = "Loading…"
             val cfgFile = File(filesDir, "config.json")
             val cfgText = withContext(Dispatchers.IO) {
@@ -547,6 +550,7 @@ class MainActivity : ComponentActivity() {
             val l = Look.load(this@MainActivity) ?: Look.fromJson(runCatching { org.json.JSONObject(cfgText ?: "{}").optJSONObject("livetv")?.optJSONObject("look") }.getOrNull())
             applyAppearance(l)
             val feeds = c.feeds()
+            guideLoading.value = feeds.any { it.epg.isNotBlank() }
             val feedsKey = Repo.feedsKey(feeds)
             Repo.selectFeeds(feedsKey)
             channels.value = Repo.channels
@@ -589,11 +593,13 @@ class MainActivity : ComponentActivity() {
                 writeGlance()
                 mark("guide ${Repo.epg.size}")
             }
+            guideLoading.value = false
             if (!resumed && pendingTune == null && settings.resumeLast) {
                 shownChannels.value.firstOrNull { it.url == settings.lastChannel }?.let { preview(it) }
             }
             resumed = true
             tryTune()
+            } finally { guideLoading.value = false }
         } }
     }
 
@@ -726,10 +732,14 @@ class MainActivity : ComponentActivity() {
 
     /** Guide-confirmed broadcasts in the order they should be tried: the relay says which is readiest. */
     private suspend fun confirmedGameOrder(g: Game): List<GameStreamCandidate> {
+        val lineup = shownChannels.value
+        val guide = epg.value
         val candidates = gameStreamCandidates(g)
         val now = System.currentTimeMillis()
         val confirmed = candidates.filter { it.confirmedUntil > now }
-        return if (confirmed.size > 1) orderByReadiness(confirmed, gameReadiness(confirmed)) else confirmed
+        val ordered = if (confirmed.size > 1) orderByReadiness(confirmed, gameReadiness(confirmed)) else confirmed
+        if (lineup !== shownChannels.value || guide !== epg.value) return emptyList()
+        return checkedFeeds(ordered, reportedFeeds(g), System.currentTimeMillis())
     }
 
     fun playGame(g: Game) {

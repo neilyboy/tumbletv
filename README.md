@@ -4,6 +4,10 @@ On Game Day, **5 EPG** means five distinct feeds have a current guide match for 
 
 The stream picker can reuse a recent card scan on the same visible lineup, guide and network aliases. Results expire at the next listing boundary, when a show enters the 30-minute lookahead, or after one minute, whichever comes first. Reports are applied separately so you can still restore a feed. Automatic tuning checks the guide independently.
 
+**Guide loading** means the lineup is visible before the first guide data arrives. The picker updates when the guide arrives without automatically opening a stream. **Guide unavailable** means loading finished without guide data. With a populated guide, **No current guide match** means the listed options have no current, unreported confirmation for this game.
+
+Readiness requests have a 900 ms call timeout, do not follow redirects, and ignore invalid responses or bodies over 256 KiB. A busy alternate-language feed cannot jump ahead of a preferred-language guide match on readiness alone. If the visible lineup or guide changes while checking, the player opens the picker rather than tuning from the old results.
+
 In **Classic grid**, a thin rail along the bottom of each live programme shows how much of the full show has elapsed, even when the grid shows only part of it. Very narrow cells omit the rail. Focus a live programme to see when the next listing starts, including any gap in the schedule. The countdown appears within 99 minutes.
 
 ![TumbleTV: Watch on the TV](docs/assets/suite.svg)

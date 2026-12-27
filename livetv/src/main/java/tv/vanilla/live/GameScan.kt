@@ -1,5 +1,11 @@
 package tv.vanilla.live
 
+internal fun guideNotice(loading: Boolean, empty: Boolean): String? = when {
+    !empty -> null
+    loading -> "Guide loading"
+    else -> "Guide unavailable"
+}
+
 internal class GameScan(val rows: List<GameStreamCandidate>, val at: Long, val until: Long)
 
 /** Activity-local display results. One immutable lineup/guide generation, never an automatic tune decision. */

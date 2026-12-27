@@ -653,7 +653,7 @@ private fun SportsTab(a: MainActivity, c: LiveConfig?, accent: Color) {
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Column(Modifier.weight(1f)) {
                 Text("Game day", color = Palette.text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-                Text(listOfNotNull("$live live", next?.let { "Next   ${it.away.abbr} at ${it.home.abbr}   ${fmtKickoff(it.start)}" }).joinToString("    /    "),
+                Text(listOfNotNull("$live live", guideNotice(a.guideLoading.value, a.epg.value.isEmpty()), next?.let { "Next   ${it.away.abbr} at ${it.home.abbr}   ${fmtKickoff(it.start)}" }).joinToString("    /    "),
                     fontSize = 14.sp, color = Palette.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             BoardAction(if (blind) "Show scores" else "Hide scores", blind, accent) {
@@ -1858,6 +1858,7 @@ private fun MultiviewCard(n: Int, accent: Color, onClick: () -> Unit) {
 @Composable
 private fun StreamPicker(a: MainActivity, g: Game, accent: Color) {
     val reported = a.reportedFeeds(g)
+    val notice = guideNotice(a.guideLoading.value, a.epg.value.isEmpty())
     val channels = a.shownChannels.value
     val guide = a.epg.value
     val aliases = a.config.value?.networkAliases.orEmpty()
@@ -1892,6 +1893,7 @@ private fun StreamPicker(a: MainActivity, g: Game, accent: Color) {
                 matches?.let { rows ->
                     val count = checkedFeeds(rows, reported, System.currentTimeMillis()).size
                     if (count > 0) Pill("$count GUIDE-CHECKED", Palette.live.copy(alpha = .14f), Palette.live)
+                    else if (notice != null) Pill(notice.uppercase(), Palette.card, Palette.sub)
                     else if (rows.isNotEmpty()) Pill("NO CURRENT GUIDE MATCH", Palette.card, Palette.sub)
                     if (rows.size > count) {
                         Spacer(Modifier.width(10.dp))
@@ -1903,7 +1905,8 @@ private fun StreamPicker(a: MainActivity, g: Game, accent: Color) {
             when {
                 matches == null -> Text("Scanning channels and guide…", color = Palette.sub, fontSize = 17.sp)
                 matches!!.isEmpty() -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text("No matching streams found for ${g.networks.joinToString().ifBlank { g.name }}.", color = Palette.text, fontSize = 17.sp)
+                    Text(if (notice != null && a.guideLoading.value) "Waiting for the guide. This list updates automatically."
+                        else "No matching streams found for ${g.networks.joinToString().ifBlank { g.name }}.", color = Palette.text, fontSize = 17.sp)
                     PickButton("Close", false, accent, Modifier.focusRequester(first)) { a.streamPickerGame.value = null }
                 }
                 else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 34.dp)) {
