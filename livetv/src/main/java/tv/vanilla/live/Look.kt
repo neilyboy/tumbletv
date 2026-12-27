@@ -22,8 +22,13 @@ data class Look(
     /** How strongly Home's wallpaper shows through when background is "home", in percent. */
     val wallOpacity: Int = 50,
     val scene: SceneStyle? = null,
+    /** Guide row height in dp once fine-tuned on the TV; 0 follows the [rows] preset. */
+    val rowDp: Int = 0,
+    /** Width of the guide's channel column, in percent of its standard width. */
+    val channelColumn: Int = 100,
 ) {
-    val rowHeightDp get() = listOf(50, 62, 80)[rows.coerceIn(0, 2)]
+    /** Slate rows carry a progress rail, so its presets above Compact sit a little taller. */
+    fun guideRowDp(): Int = if (rowDp > 0) rowDp else listOf(50, 62, 80)[rows.coerceIn(0, 2)] + if (background == "gander slate" && rows > 0) 14 else 0
 
     fun channelNumber(number: String): String = if (channelNumbers) number else ""
 
@@ -32,15 +37,10 @@ data class Look(
             .putFloat("scale", scale).putFloat("text", text).putInt("rows", rows).putInt("hours", guideHours)
             .putString("accent", accent).putString("background", background).putBoolean("logos", guideLogos)
             .putInt("hero", hero).putBoolean("show_adult", adult).putBoolean("empty", emptySlots).putString("layout", layout).putString("onnow", onNow)
-            .putBoolean("channel_numbers", channelNumbers).putInt("wall", wallOpacity).apply()
+            .putBoolean("channel_numbers", channelNumbers).putInt("wall", wallOpacity).putInt("row_dp", rowDp).putInt("chan_col", channelColumn).apply()
     }
 
     companion object {
-        val SCALES = listOf(0.7f, 0.8f, 0.9f, 1f, 1.15f, 1.3f, 1.45f)
-        val TEXTS = listOf(0.9f to "Small", 1f to "Normal", 1.15f to "Large", 1.3f to "Extra large")
-        val ROWS = listOf("Compact", "Normal", "Large")
-        val HOURS = listOf(2, 3, 4)
-        val WALL_OPACITY = listOf(20, 35, 50, 65, 80, 100)
         val HEROES = listOf("Off", "Compact", "Large")
         val LAYOUTS = linkedMapOf("classic" to "Classic grid", "river" to "River: what's on now, by topic", "surf" to "Surf: full-screen channel flipping")
         val ACCENTS = listOf(
@@ -95,6 +95,7 @@ data class Look(
                 p.getString("accent", "") ?: "", p.getString("background", "midnight") ?: "midnight", p.getBoolean("logos", true),
                 p.getInt("hero", 1), p.getBoolean("show_adult", false), p.getBoolean("empty", false), p.getString("layout", "classic") ?: "classic", p.getString("onnow", "") ?: "",
                 p.getBoolean("channel_numbers", false), p.getInt("wall", 50),
+                rowDp = p.getInt("row_dp", 0), channelColumn = p.getInt("chan_col", 100),
             )
         }
 
@@ -107,5 +108,3 @@ data class Look(
         )
     }
 }
-
-fun <T> List<T>.next(cur: T): T = this[(indexOf(cur).coerceAtLeast(0) + 1) % size]

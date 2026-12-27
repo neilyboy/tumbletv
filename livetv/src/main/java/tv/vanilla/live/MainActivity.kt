@@ -154,8 +154,8 @@ class MainActivity : ComponentActivity() {
         Toast.makeText(this, if (on) "We'll pop up when ${g.away.shortName} at ${g.home.shortName} starts" else "Reminder off", Toast.LENGTH_SHORT).show()
     }
 
-    fun cycleTicker() { ticker.intValue = (ticker.intValue + 1) % 3; settings.ticker = ticker.intValue }
-    fun cycleSportsOrder() { sportsOrder.intValue = (sportsOrder.intValue + 1) % 3; settings.sportsOrder = sportsOrder.intValue }
+    fun setTicker(v: Int) { ticker.intValue = v.coerceIn(0, 2); settings.ticker = ticker.intValue }
+    fun setSportsOrder(v: Int) { sportsOrder.intValue = v.coerceIn(0, 2); settings.sportsOrder = sportsOrder.intValue }
 
     private fun checkKickoff() {
         if (kickoff.value != null || !lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) return
@@ -251,13 +251,9 @@ class MainActivity : ComponentActivity() {
 
     val recordTo = mutableStateOf("box")
     val recTick = mutableIntStateOf(0)
-    fun cycleRecordDrive() {
-        val opts = listOf("") + Recorder.drives(this).map { it.path }
-        settings.recordDrive = opts.next(settings.recordDrive)
-        recTick.intValue++
-    }
+    fun setRecordDrive(path: String) { settings.recordDrive = path; recTick.intValue++ }
 
-    fun cycleRecordTo() { recordTo.value = if (recordTo.value == "box") "server" else "box"; settings.recordTo = recordTo.value }
+    fun setRecordTo(v: String) { recordTo.value = if (v == "server") "server" else "box"; settings.recordTo = recordTo.value }
     fun isRecording(ch: Channel, p: Programme) = Recorder.isScheduled(this, ch, p)
     fun toggleRecord(ch: Channel, p: Programme) {
         val dvr = config.value?.dvr
@@ -277,7 +273,7 @@ class MainActivity : ComponentActivity() {
         recTick.intValue++
     }
 
-    fun toggleResumeLast() { resumeLast.value = !resumeLast.value; settings.resumeLast = resumeLast.value }
+    fun setResumeLast(v: Boolean) { resumeLast.value = v; settings.resumeLast = v }
 
     fun cycleProfile() { showPicker.value = true }
 

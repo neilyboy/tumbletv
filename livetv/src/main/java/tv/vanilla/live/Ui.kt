@@ -208,7 +208,7 @@ fun LiveApp(a: MainActivity) {
                         Tab.Series -> c?.vodSources?.takeIf { it.isNotEmpty() }?.let { VodSources(a, it, true, accent) }
                         Tab.Recordings -> RecordingsTab(a, accent)
                         Tab.Search -> SearchTab(a, accent)
-                        Tab.Settings -> LookTab(a, accent)
+                        Tab.Settings -> SettingsTab(a, accent)
                     }
                 }
             }
@@ -1025,7 +1025,7 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
             SubChips(listOf<String?>(null) + states, locState, { it ?: "All states" }, accent, downToNow, nowFocus.takeIf { rows.isNotEmpty() }, first = stateFocus) { locState = it }
         }
         BoxWithConstraints(Modifier.fillMaxSize().padding(top = 12.dp, start = 48.dp, end = 24.dp).onFocusChanged { gridFocused = it.hasFocus }) {
-            val chanW = (maxWidth * (if (look.guideLogos) .29f else .23f)).coerceIn(164.dp, if (look.guideLogos) 260.dp else 210.dp)
+            val chanW = (maxWidth * (if (look.guideLogos) .29f else .23f)).coerceIn(164.dp, if (look.guideLogos) 260.dp else 210.dp) * (look.channelColumn / 100f)
             val gridW = maxWidth - chanW - 8.dp
             val dpPerMs = gridW / windowMs.toFloat()
             Column {
@@ -1089,7 +1089,7 @@ fun localGroupState(group: String): String? {
 fun localNetwork(name: String): String? = LOCAL_NET_RE.find(name)?.groupValues?.get(1)
 
 /** Down/Up to [down]/[up] when it's on screen, else normal focus search: an unattached FocusRequester throws. */
-private fun Modifier.jump(down: FocusRequester?, up: FocusRequester?) = onPreviewKeyEvent { ev ->
+internal fun Modifier.jump(down: FocusRequester?, up: FocusRequester?) = onPreviewKeyEvent { ev ->
     val t = if (ev.type != KeyEventType.KeyDown) null else when (ev.key) { Key.DirectionDown -> down; Key.DirectionUp -> up; else -> null }
     t != null && runCatching { t.requestFocus() }.isSuccess
 }
@@ -1194,7 +1194,7 @@ private fun GuideRow(
     val anchorTarget = visible.firstOrNull { it.start <= focusAnchor && it.stop > focusAnchor }
         ?: visible.firstOrNull { it.stop > focusAnchor }
         ?: visible.lastOrNull()
-    Row(Modifier.height((a.look.value.rowHeightDp + if (a.look.value.background == "gander slate" && a.look.value.rows > 0) 14 else 0).dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.height(a.look.value.guideRowDp().dp), verticalAlignment = Alignment.CenterVertically) {
         Row(
             Modifier.width(chanW).fillMaxHeight().clip(RoundedCornerShape(9.dp)).background(if (highlighted) Palette.selected else Palette.card).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1533,87 +1533,7 @@ private fun ShowRow(ch: Channel, p: Programme, accent: Color, number: String, on
     }
 }
 
-// ---------------------------------------------------------------- Settings
-
-@Composable
-private fun LookTab(a: MainActivity, accent: Color) {
-    val l = a.look.value
-    val first = remember { FocusRequester() }
-    val pct = { f: Float -> "${(f * 100).toInt()}%" }
-    val armed = remember { mutableStateOf<String?>(null) }
-    var pick by remember { mutableStateOf<String?>(null) }
-    val accReq = remember { FocusRequester() }
-    val bgReq = remember { FocusRequester() }
-    val scope = rememberCoroutineScope()
-    a.recTick.intValue
-    Box(Modifier.fillMaxSize()) {
-    LazyColumn(contentPadding = PaddingValues(horizontal = 48.dp, vertical = 16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { Text("Appearance", color = Palette.text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold); Text("Press OK to change. Saved on this TV.", color = Palette.sub, fontSize = 14.sp) }
-        item { LookRow("Who's watching", a.profile.value.name, accent, Modifier.focusRequester(first)) { a.cycleProfile() } }
-        item { LookRow("Screen size", pct(l.scale), accent) { a.setLook(l.copy(scale = Look.SCALES.next(l.scale))) } }
-        item { LookRow("Featured game", Look.HEROES[l.hero.coerceIn(0, 2)], accent) { a.setLook(l.copy(hero = (l.hero + 1) % 3)) } }
-        item { LookRow("Text size", Look.TEXTS.firstOrNull { it.first == l.text }?.second ?: pct(l.text), accent) {
-            a.setLook(l.copy(text = Look.TEXTS.map { it.first }.next(l.text))) } }
-        item { LookRow("Guide layout", Look.LAYOUTS[l.layout] ?: "Classic grid", accent) { a.setLook(l.copy(layout = Look.LAYOUTS.keys.toList().next(l.layout))) } }
-        item {
-            val groups = remember(a.shownChannels.value) { a.shownChannels.value.map { it.group }.distinct() }
-            val opts = listOf("", "fav") + groups.map { "group:$it" }
-            LookRow("Home screen On now", when { l.onNow == "fav" -> "Favorites"; l.onNow.startsWith("group:") -> l.onNow.removePrefix("group:"); else -> "Recent and favorites" }, accent) {
-                a.setLook(l.copy(onNow = opts[(opts.indexOf(l.onNow) + 1) % opts.size])); a.writeGlance()
-            }
-        }
-        item { LookRow("Guide rows", Look.ROWS[l.rows.coerceIn(0, 2)], accent) { a.setLook(l.copy(rows = (l.rows + 1) % 3)) } }
-        item { LookRow("Guide shows", "${l.guideHours} hours", accent) { a.setLook(l.copy(guideHours = Look.HOURS.next(l.guideHours))) } }
-        item { LookRow("Guide channel logos", if (l.guideLogos) "On" else "Off", accent) { a.setLook(l.copy(guideLogos = !l.guideLogos)) } }
-        item { LookRow("Show channel numbers", if (l.channelNumbers) "On" else "Off", accent) { a.setLook(l.copy(channelNumbers = !l.channelNumbers)); a.writeGlance() } }
-        item { LookRow("Accent color", Look.ACCENTS.firstOrNull { it.first == l.accent }?.second ?: l.accent, accent, Modifier.focusRequester(accReq), swatch = accent) { pick = "accent" } }
-        item { LookRow("Background", if (l.background == "home") "Home wallpaper" else l.background.replaceFirstChar { it.uppercase() }, accent, Modifier.focusRequester(bgReq), swatch = Palette.bg) {
-            pick = "background" } }
-        if (l.background == "home") item { LookRow("Wallpaper strength", "${l.wallOpacity}%", accent) { a.setLook(l.copy(wallOpacity = Look.WALL_OPACITY.next(l.wallOpacity))) } }
-        item {
-            val kids = a.profile.value.kids
-            LookRow("Adult content", if (kids) "Hidden for ${a.profile.value.name}" else if (a.showAdult) "Shown" else "Hidden", accent, onClick = a::toggleAdult)
-        }
-        if (!a.profile.value.kids) item {
-            val configured = a.adultPin.value.isNotBlank()
-            LookRow(if (configured) "Remove adult PIN" else "Set adult PIN", if (configured) "On" else "Off", accent) {
-                a.adultPinAction.value = if (configured) MainActivity.AdultPinAction.Remove else MainActivity.AdultPinAction.Set
-            }
-        }
-        item { LookRow("Empty event slots", if (l.emptySlots) "Shown" else "Hidden until a game is on", accent) { a.setLook(l.copy(emptySlots = !l.emptySlots)) } }
-        item { LookRow("Score bar while watching", listOf("Off", "Favorite teams", "All live games")[a.ticker.intValue.coerceIn(0, 2)], accent) { a.cycleTicker() } }
-        item { LookRow("Sports category order", listOf("Source playlist order", "First while games are live", "Always first")[a.sportsOrder.intValue.coerceIn(0, 2)], accent) { a.cycleSportsOrder() } }
-        item { LookRow("Record to", if (a.recordTo.value == "server") (if (a.config.value?.dvr != null) "Server DVR" else "Server DVR (configure it in setup)") else "This TV", accent) { a.cycleRecordTo() } }
-        item {
-            val d = Recorder.drives(a).firstOrNull { it.path == a.settings.recordDrive }
-            LookRow("Save recordings on", d?.let { Recorder.driveName(it) } ?: "Automatic (most free space)", accent) { a.cycleRecordDrive() }
-        }
-        item { LookRow("Open on last channel", if (a.resumeLast.value) "On" else "Off", accent) { a.toggleResumeLast() } }
-        item { LookRow("Reset appearance", "", accent) { a.setLook(Look()) } }
-        item { LookRow("Reload playlist & guide", "", accent) { a.reload(true) } }
-        item { Text("${a.channels.value.size} channels · ${a.config.value?.feeds()?.joinToString(", ") { it.name } ?: ""}", color = Palette.sub, fontSize = 13.sp, modifier = Modifier.padding(top = 8.dp)) }
-        sourceRows(a, accent, armed) { label, value, onClick -> LookRow(label, value, accent, onClick = onClick) }
-    }
-    pick?.let { what ->
-        // Move focus off the swatches before removing them, or the key event lands on a detached node.
-        val back = { runCatching { (if (what == "accent") accReq else bgReq).requestFocus() }; scope.launch { delay(40); pick = null }; Unit }
-        val cfgAccent = parseColor(a.config.value?.accent ?: "", Palette.live)
-        val opts = if (what == "accent") Look.ACCENTS.map { (k, n) -> Triple(k, n, SolidColor(if (k.isBlank()) cfgAccent else parseColor(k, cfgAccent)) as Brush) }
-            else listOf(Triple("home", "Home wallpaper", Brush.linearGradient(listOf(lerp(accent, Color.Black, 0.3f), Color(0xFF223A52), Color(0xFF0B0D12))) as Brush)) +
-                Look.BACKGROUNDS.map { (k, t) -> Triple(k, k.replaceFirstChar { it.uppercase() }, backdrop(Look(background = k), accent, t.first)) }
-        DisposableEffect(what) {
-            val h: () -> Boolean = { back(); true }
-            a.tabBack = h
-            onDispose { if (a.tabBack === h) a.tabBack = null }
-        }
-        Box(Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 40.dp)) {
-            ColorPicker(if (what == "accent") "Accent color" else "Background", opts, if (what == "accent") l.accent else l.background, accent,
-                onFocus = { k -> a.setLook(if (what == "accent") a.look.value.copy(accent = k) else a.look.value.copy(background = k)) },
-                done = back, left = { pick = null })
-        }
-    }
-    }
-}
+// ---------------------------------------------------------------- Appearance
 
 /** The full-screen backdrop for a look: a gradient, a glow of the accent color, or a faint top sheen. */
 fun backdrop(l: Look, accent: Color, base: Color = Palette.bg): Brush {
@@ -1627,7 +1547,7 @@ fun backdrop(l: Look, accent: Color, base: Color = Palette.bg): Brush {
 
 /** A grid of swatches beside the settings list. Moving onto one previews it; OK or Back closes. */
 @Composable
-private fun ColorPicker(title: String, opts: List<Triple<String, String, Brush>>, current: String, accent: Color,
+internal fun ColorPicker(title: String, opts: List<Triple<String, String, Brush>>, current: String, accent: Color,
                         onFocus: (String) -> Unit, done: () -> Unit, left: () -> Unit) {
     val req = remember { FocusRequester() }
     var name by remember { mutableStateOf(opts.firstOrNull { it.first == current }?.second ?: "") }
@@ -1660,24 +1580,6 @@ private fun ColorPicker(title: String, opts: List<Triple<String, String, Brush>>
                     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.15f),
                 ) { Box(Modifier.fillMaxSize().background(b)) }
             }
-        }
-    }
-}
-
-@Composable
-private fun LookRow(label: String, value: String, accent: Color, modifier: Modifier = Modifier, swatch: Color? = null, onClick: () -> Unit) {
-    Surface(
-        onClick = onClick,
-        modifier = modifier.fillMaxWidth(0.6f),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-        colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.selected, contentColor = Palette.text, focusedContentColor = Palette.text),
-        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Palette.focus))),
-        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
-    ) {
-        Row(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text(label, fontSize = 17.sp, modifier = Modifier.weight(1f))
-            if (swatch != null) { Box(Modifier.size(18.dp).clip(CircleShape).background(swatch).border(1.dp, Palette.sub, CircleShape)); Spacer(Modifier.width(10.dp)) }
-            Text(value, fontSize = 17.sp, color = Palette.sub)
         }
     }
 }

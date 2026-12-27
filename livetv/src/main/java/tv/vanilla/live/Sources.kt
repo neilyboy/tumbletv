@@ -159,21 +159,3 @@ fun SourceForm(a: MainActivity, kind: String, accent: Color) {
         }
     }
 }
-
-/** The "IPTV sources" block of Settings. */
-fun androidx.compose.foundation.lazy.LazyListScope.sourceRows(a: MainActivity, accent: Color, armed: MutableState<String?>, row: @Composable (String, String, () -> Unit) -> Unit) {
-    val c = a.config.value
-    item { Text("IPTV sources", color = Palette.text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 18.dp)) }
-    if (c?.m3uUrl?.isNotBlank() == true) item { row("M3U playlist", "Configured externally") {} }
-    c?.sources?.forEach { s ->
-        item(s.m3u()) {
-            val kind = if (s.kind == "xtream") "Xtream" else "M3U"
-            row(s.name, when { s.fromSetup -> "$kind · from setup app"; armed.value == s.m3u() -> "Press OK again to remove"; else -> "$kind · OK to remove" }) {
-                if (s.fromSetup) return@row
-                if (armed.value == s.m3u()) { armed.value = null; a.removeSource(s) } else armed.value = s.m3u()
-            }
-        }
-    }
-    item { row("Add Xtream Codes login", "") { a.sourceForm.value = "xtream" } }
-    item { row("Add M3U playlist", "") { a.sourceForm.value = "m3u" } }
-}
