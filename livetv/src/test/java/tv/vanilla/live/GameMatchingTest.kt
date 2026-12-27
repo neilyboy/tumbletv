@@ -34,6 +34,24 @@ class GameMatchingTest {
         assertEquals("network + guide", matches.first().reason)
     }
 
+    @Test fun nflDocumentaryCannotBeatAnAffiliateShowingBothTeams() {
+        val matchup = game.copy(away = team("WSH","Commanders","Washington Commanders"),
+            home = team("MIN","Vikings","Minnesota Vikings"), networks = listOf("NFL Network"))
+        val choices = listOf(ch(1,"NFL Network"), ch(2,"Local FOX"), ch(3,"Local FOX alternate"),
+            ch(4,"NFL Network"), ch(5,"Event channel"))
+        fun current(title: String) = listOf(Programme(now-60_000, now+600_000, title, ""))
+        val guide = mapOf("id1" to current("A Football Life: Player profile"),
+            "id2" to current("NFL Football : Washington Commanders at Minnesota Vikings"),
+            "id3" to current("Commanders @ Vikings"),
+            "id4" to current("NFL Network studio show"),
+            "id5" to current("Commanders vs Vikings highlights"))
+        val results = findChannelsForGame(matchup, choices, guide, emptyMap())
+        assertEquals(listOf(2,3), results.take(2).map { it.channel.index })
+        assertEquals(listOf(3), gameAlternates(results.first().channel, results, now).map { it.channel.index })
+        assertTrue(results.filter { it.channel.name == "NFL Network" }.all { it.confirmedUntil == 0L })
+        assertTrue(results.none { it.channel.index == 5 })
+    }
+
     @Test fun currentMatchOutranksBigNetworkAndUpcomingCoverage() {
         val channels = listOf(ch(1,"ESPN"), ch(2,"Event"), ch(3,"Alternate"), ch(4,"Regional"),
             ch(5,"Alpha vs Beta"), ch(6,"Replay"), ch(7,"ESPN"), ch(8,"Station"))
