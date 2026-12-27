@@ -51,7 +51,7 @@ import java.time.format.DateTimeFormatter
 
 class MainActivity : ComponentActivity() {
     internal val livePlayback = LivePlayback(this)
-    private var previewBackDown = false
+    private val previewBack = PreviewBack()
     private val multiviewResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK) {
             val url = result.data?.getStringExtra("url")
@@ -65,6 +65,8 @@ class MainActivity : ComponentActivity() {
         channels.value.filter { (showAdult || !isAdultGroup(it.group)) && (look.value.emptySlots || !isEmptySlot(it.name)) }
     }
     val epg = mutableStateOf<Map<String, List<Programme>>>(emptyMap())
+    internal val gameScans = GameScans()
+    internal val guideLoading = mutableStateOf(true)
     val games = mutableStateOf<List<Game>>(emptyList())
     val favorites = mutableStateOf<Set<String>>(emptySet())
     val status = mutableStateOf("Loading…")
@@ -94,8 +96,54 @@ class MainActivity : ComponentActivity() {
     val sportsOrder = mutableIntStateOf(0)
     val kickoff = mutableStateOf<Pair<Game, Channel>?>(null)
     val streamPickerGame = mutableStateOf<Game?>(null)
+    internal val checkingGame = mutableStateOf<String?>(null)
+    private val selection = GameSelection { checkingGame.value = it }
+    private var consumedGameBack = false
+    internal fun cancelGameCheck() = selection.cancel()
+    private fun checkGame(g: Game, use: (List<GameStreamCandidate>) -> Unit) {
+        val label = listOf(g.away.abbr, g.home.abbr).filter { it.isNotBlank() }.joinToString(" at ").ifBlank { g.name }
+        selection.start(lifecycleScope, label, { confirmedGameOrder(g) }, use)
+    }
+    /** The game last opened from the board, so Back can return focus to its card. */
+    val returnGame = mutableStateOf<String?>(null)
+    val gameRestore = mutableIntStateOf(0)
+    internal val wrongFeeds = mutableStateOf<List<WrongFeed>>(emptyList())
+
+    private fun saveWrongFeeds(next: List<WrongFeed>) {
+        wrongFeeds.value = next
+        settings.wrongFeeds = encodeWrongFeeds(next)
+    }
+
+    /** The viewer says this feed is showing something else: keep it away from this matchup for a while and move on. */
+    fun reportWrongGame(g: Game, ch: Channel) {
+        saveWrongFeeds(markWrongFeed(wrongFeeds.value, gameKey(g), ch.tileKey(), System.currentTimeMillis()))
+        android.util.Log.i("TumbleHealth", "wrong_game")
+        checkGame(g) { matches ->
+            val order = matches.filter { it.channel.url != ch.url }
+            val next = order.firstOrNull()
+            if (next != null) {
+                Toast.makeText(this@MainActivity, "Thanks. Skipping ${ch.name} for this game and trying ${next.channel.name}", Toast.LENGTH_LONG).show()
+                play(next.channel, game = g, gameOrder = order)
+            } else {
+                Toast.makeText(this@MainActivity, "Thanks. ${ch.name} is skipped for this game. No other guide-checked feed right now", Toast.LENGTH_LONG).show()
+                streamPickerGame.value = g
+            }
+        }
+    }
+
+    fun restoreGameFeed(g: Game, ch: Channel) =
+        saveWrongFeeds(clearWrongFeed(wrongFeeds.value, gameKey(g), ch.tileKey(), System.currentTimeMillis()))
+
+    fun reportedFeeds(g: Game) = wrongFeedsFor(wrongFeeds.value, gameKey(g), System.currentTimeMillis())
+
+    /** Channels a game may be matched against: the visible lineup minus feeds reported wrong for it. */
+    fun gamePool(g: Game): List<Channel> {
+        val wrong = reportedFeeds(g)
+        return if (wrong.isEmpty()) shownChannels.value else shownChannels.value.filter { it.tileKey() !in wrong }
+    }
 
     fun toggleReminder(g: Game) {
+        cancelGameCheck()
         if (g.state != "pre") { streamPickerGame.value = g; return }
         val k = gameKey(g)
         val s = reminders.value.toMutableSet()
@@ -114,9 +162,9 @@ class MainActivity : ComponentActivity() {
         val c = config.value ?: return
         val due = dueKickoffs(games.value, c.favoriteTeams, reminders.value)
         if (due.isEmpty()) return
-        val pool = shownChannels.value
         lifecycleScope.launch {
             for (g in due) {
+                val pool = gamePool(g)
                 val ch = withContext(Dispatchers.Default) { findChannelForGame(g, pool, epg.value, c.networkAliases) } ?: continue
                 if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) || kickoff.value != null) return@launch
                 if (!Repo.notified.add(gameKey(g)) || livePlayback.channel?.url == ch.url) continue
@@ -134,6 +182,21 @@ class MainActivity : ComponentActivity() {
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         val k = event.keyCode
+        if (k == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) consumedGameBack = cancelGameCheck()
+            if (consumedGameBack) {
+                if (event.action == KeyEvent.ACTION_UP) consumedGameBack = false
+                return true
+            }
+        }
+        if (checkingGame.value != null && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            when (k) {
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT,
+                KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN,
+                KeyEvent.KEYCODE_LAST_CHANNEL, KeyEvent.KEYCODE_GUIDE, KeyEvent.KEYCODE_MENU,
+                KeyEvent.KEYCODE_SEARCH, in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> cancelGameCheck()
+            }
+        }
         showRemind.value?.let { (_, ch) ->
             val ok = k == android.view.KeyEvent.KEYCODE_DPAD_CENTER || k == android.view.KeyEvent.KEYCODE_ENTER
             if (ok || k == android.view.KeyEvent.KEYCODE_BACK) {
@@ -154,17 +217,16 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (adultPinAction.value != null) return super.dispatchKeyEvent(event)
-        if (k == KeyEvent.KEYCODE_BACK && (previewBackDown || (
+        if (k == KeyEvent.KEYCODE_BACK && (previewBack.active || (
                 livePlayback.presentation.mode == LivePresentation.Mode.Preview &&
                     pinFor.value == null && !showPicker.value && !mvPicker.value && sourceChannel.value == null && streamPickerGame.value == null && cellMenu.value == null
                 ))) {
-            if (event.action == KeyEvent.ACTION_DOWN) previewBackDown = true
+            if (event.action == KeyEvent.ACTION_DOWN) previewBack.down(event.downTime, event.repeatCount, event.isLongPress)
             if (event.action == KeyEvent.ACTION_UP) {
-                previewBackDown = false
-                if (!event.isCanceled) {
-                    if (event.eventTime - event.downTime >= android.view.ViewConfiguration.getLongPressTimeout()) {
-                        livePlayback.presentation.showFullscreen()
-                    } else onBackPressedDispatcher.onBackPressed()
+                when (previewBack.release(event.downTime, event.eventTime, android.view.ViewConfiguration.getLongPressTimeout(), event.isCanceled)) {
+                    true -> livePlayback.presentation.showFullscreen()
+                    false -> onBackPressedDispatcher.onBackPressed()
+                    null -> Unit
                 }
             }
             return true
@@ -237,6 +299,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun setProfile(p: Profile) {
+        if (profile.value != p) cancelGameCheck()
         if (profile.value.name != p.name) {
             livePlayback.close()
             adultUnlocked.value = false
@@ -251,6 +314,7 @@ class MainActivity : ComponentActivity() {
     val resume = mutableStateOf<List<Resume>>(emptyList())
 
     fun playVod(url: String, title: String, subtitle: String, poster: String, key: String, who: String = profile.value.name, apiKey: String? = null) {
+        cancelGameCheck()
         livePlayback.close()
         startActivity(
             Intent(this, VodPlayerActivity::class.java)
@@ -272,8 +336,10 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        cancelGameCheck()
+        consumedGameBack = false
         super.onStop()
-        previewBackDown = false
+        previewBack.reset()
         livePlayback.onStop()
         writeGlance()
     }
@@ -289,6 +355,13 @@ class MainActivity : ComponentActivity() {
         super.onDestroy()
     }
 
+    private var baseLook = Look()
+    private fun applyAppearance(base: Look) {
+        baseLook = base
+        look.value = homeLook(base)
+        Palette.apply(look.value)
+    }
+
     override fun onResume() {
         super.onResume()
         resumeTick.intValue++
@@ -299,16 +372,23 @@ class MainActivity : ComponentActivity() {
         if (SharedPrefs.changed && ::settings.isInitialized) {
             SharedPrefs.changed = false
             favorites.value = settings.favoritesFor(profile.value.name)
-            Look.load(this)?.let { look.value = it; Palette.apply(it) }
+            Look.load(this)?.let { baseLook = it }
         }
+        applyAppearance(baseLook)
         resume.value = ResumeStore.all(this, profile.value.name)
     }
 
     fun setLook(l: Look) {
-        look.value = l
+        if (l.accent != look.value.accent || l.background != look.value.background) {
+            getSharedPreferences("home_style", MODE_PRIVATE).edit().clear().apply()
+            baseLook = l.copy(scene = null)
+        } else {
+            baseLook = l.copy(accent = baseLook.accent, background = baseLook.background, scene = null)
+        }
+        look.value = homeLook(baseLook)
         if (!showAdult && livePlayback.channel?.let { isAdultGroup(it.group) } == true) livePlayback.close()
         Palette.apply(l)
-        l.save(this)
+        baseLook.save(this)
     }
 
     fun toggleAdult() {
@@ -412,6 +492,7 @@ class MainActivity : ComponentActivity() {
         recordTo.value = settings.recordTo
         if (Recorder.scheduled(this).isNotEmpty()) RecordService.kick(this)
         reminders.value = settings.reminders
+        wrongFeeds.value = parseWrongFeeds(settings.wrongFeeds, System.currentTimeMillis())
         ticker.intValue = settings.ticker
         sportsOrder.intValue = settings.sportsOrder
         val fresh = applyIntent(intent)
@@ -430,6 +511,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onNewIntent(intent: Intent) {
+        cancelGameCheck()
         super.onNewIntent(intent)
         if (applyIntent(intent)) reload(true) else { pendingTune?.let { tryTune() }; openPendingVod() }
     }
@@ -478,6 +560,8 @@ class MainActivity : ComponentActivity() {
     /** [force] skips the cached lineup and guide, e.g. after new settings or a manual reload. */
     fun reload(force: Boolean = false) {
         lifecycleScope.launch { reloadLock.withLock {
+            guideLoading.value = true
+            try {
             status.value = "Loading…"
             val cfgFile = File(filesDir, "config.json")
             val cfgText = withContext(Dispatchers.IO) {
@@ -493,8 +577,9 @@ class MainActivity : ComponentActivity() {
             setProfile(c.profiles.firstOrNull { it.name == settings.profile } ?: c.profiles.first())
             if (!askedProfile && c.askProfile && c.profiles.size > 1) { askedProfile = true; showPicker.value = true }
             val l = Look.load(this@MainActivity) ?: Look.fromJson(runCatching { org.json.JSONObject(cfgText ?: "{}").optJSONObject("livetv")?.optJSONObject("look") }.getOrNull())
-            look.value = l; Palette.apply(l)
+            applyAppearance(l)
             val feeds = c.feeds()
+            guideLoading.value = feeds.any { it.epg.isNotBlank() }
             val feedsKey = Repo.feedsKey(feeds)
             Repo.selectFeeds(feedsKey)
             channels.value = Repo.channels
@@ -537,11 +622,13 @@ class MainActivity : ComponentActivity() {
                 writeGlance()
                 mark("guide ${Repo.epg.size}")
             }
+            guideLoading.value = false
             if (!resumed && pendingTune == null && settings.resumeLast) {
                 shownChannels.value.firstOrNull { it.url == settings.lastChannel }?.let { preview(it) }
             }
             resumed = true
             tryTune()
+            } finally { guideLoading.value = false }
         } }
     }
 
@@ -556,7 +643,7 @@ class MainActivity : ComponentActivity() {
                 if (q.startsWith("game:")) {
                     val abbr = q.removePrefix("game:").uppercase()
                     games.value.firstOrNull { it.home.abbr == abbr || it.away.abbr == abbr }
-                        ?.let { findChannelForGame(it, shownChannels.value, epg.value, config.value?.networkAliases.orEmpty()) }
+                        ?.let { findChannelForGame(it, gamePool(it), epg.value, config.value?.networkAliases.orEmpty()) }
                 } else {
                     list.firstOrNull { it.name.equals(q, true) } ?: list.firstOrNull { it.name.contains(q, true) }
                 }
@@ -601,11 +688,14 @@ class MainActivity : ComponentActivity() {
         playVod(url, p.title, "${ch.name}  ·  ${fmtTime(p.start)}", ch.logo, "catchup:${ch.url}:${p.start}")
     }
 
-    fun play(ch: Channel, startAt: Long = 0L, sourceUrl: String? = null, game: Game? = null) {
-        livePlayback.play(ch, preview = false, startAt = startAt, sourceUrl = sourceUrl, game = game)
+    fun play(ch: Channel, startAt: Long = 0L, sourceUrl: String? = null, game: Game? = null, gameOrder: List<GameStreamCandidate>? = null) {
+        cancelGameCheck()
+        if (game != null) returnGame.value = gameKey(game)
+        livePlayback.play(ch, preview = false, startAt = startAt, sourceUrl = sourceUrl, game = game, gameOrder = gameOrder)
     }
 
     fun preview(ch: Channel) {
+        cancelGameCheck()
         livePlayback.play(ch, preview = true)
     }
 
@@ -631,6 +721,11 @@ class MainActivity : ComponentActivity() {
 
     /** Up to 4 channels side by side; each uses one provider stream. */
     fun startMultiview(picks: List<Pair<Channel, String>>) {
+        if (picks.size > MultiviewActivity.MAX || picks.distinctBy { it.first.tileKey() }.size != picks.size ||
+            picks.any { Repo.channels.getOrNull(it.first.index) != it.first || it.first !in shownChannels.value }) {
+            Toast.makeText(this, "Choose different channels from the current lineup", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (!showAdult && picks.any { isAdultGroup(it.first.group) }) return
         if (picks.size < 2) { Toast.makeText(this, "Pick at least 2 channels", Toast.LENGTH_SHORT).show(); return }
         mvPicker.value = false
@@ -638,6 +733,8 @@ class MainActivity : ComponentActivity() {
         multiviewResult.launch(
             Intent(this, MultiviewActivity::class.java)
                 .putExtra("indices", picks.map { it.first.index }.toIntArray())
+                .putExtra("accent", look.value.accent)
+                .putExtra("square", look.value.scene?.shape == "tile")
                 .putExtra("labels", picks.map { it.second }.toTypedArray())
                 .putExtra("profile", profile.value.name)
                 .putExtra("kids", profile.value.kids)
@@ -648,27 +745,39 @@ class MainActivity : ComponentActivity() {
     suspend fun liveGameChannels(): List<Pair<Channel, String>> {
         val c = config.value ?: return emptyList()
         val live = games.value.filter { it.state == "in" }.sortedBy { if (isFavGame(it, c.favoriteTeams)) 0 else 1 }
-        val pool = shownChannels.value
+        val pools = live.associateWith(::gamePool)
         return withContext(Dispatchers.Default) {
             live.mapNotNull { g ->
-                findChannelForGame(g, pool, epg.value, c.networkAliases)
+                findChannelForGame(g, pools.getValue(g), epg.value, c.networkAliases)
                     ?.let { it to listOfNotNull("${g.away.abbr} @ ${g.home.abbr}", g.networks.firstOrNull()).joinToString(" · ") }
             }.distinctBy { it.first.index }
         }
     }
 
-    suspend fun gameStreamCandidates(g: Game): List<GameStreamCandidate> {
-        val pool = shownChannels.value
+    /** Every match for the stream list, including feeds a viewer reported; automatic picks use [confirmedGameOrder]. */
+    suspend fun gameStreamCandidates(g: Game, reported: Boolean = false): List<GameStreamCandidate> {
+        val pool = if (reported) shownChannels.value else gamePool(g)
         val guide = epg.value
         val aliases = config.value?.networkAliases.orEmpty()
         return withContext(Dispatchers.Default) { findChannelsForGame(g, pool, guide, aliases) }
     }
 
+    /** Guide-confirmed broadcasts in the order they should be tried: the relay says which is readiest. */
+    private suspend fun confirmedGameOrder(g: Game): List<GameStreamCandidate> {
+        val lineup = shownChannels.value
+        val guide = epg.value
+        val candidates = gameStreamCandidates(g)
+        val now = System.currentTimeMillis()
+        val confirmed = candidates.filter { it.confirmedUntil > now }
+        val ordered = if (confirmed.size > 1) orderByReadiness(confirmed, gameReadiness(confirmed)) else confirmed
+        if (lineup !== shownChannels.value || guide !== epg.value) return emptyList()
+        return checkedFeeds(ordered, reportedFeeds(g), System.currentTimeMillis())
+    }
+
     fun playGame(g: Game) {
-        lifecycleScope.launch {
-            val ch = gameStreamCandidates(g).firstOrNull()?.channel
-            if (ch != null) play(ch, game = g)
-            else Toast.makeText(this@MainActivity, "No channel found for ${g.networks.joinToString().ifBlank { g.name }}", Toast.LENGTH_LONG).show()
+        checkGame(g) { order ->
+            val best = order.firstOrNull()
+            if (best != null) play(best.channel, game = g, gameOrder = order) else streamPickerGame.value = g
         }
     }
 

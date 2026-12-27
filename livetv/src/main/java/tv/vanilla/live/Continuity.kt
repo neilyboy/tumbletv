@@ -1,5 +1,12 @@
 package tv.vanilla.live
 
+/** A delayed watchdog retry is not a hard player error. Let a healthy
+ * decoder keep its existing connection when both clocks have advanced. */
+internal data class ProgressMark(val position: Long, val frames: Int?) {
+    fun resumed(now: ProgressMark): Boolean =
+        now.position > position && (frames == null || (now.frames != null && now.frames > frames))
+}
+
 internal class LiveCushion {
     private data class Pause(val at: Long, val extra: Int)
     @Volatile private var pause: Pause? = null

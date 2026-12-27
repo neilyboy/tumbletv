@@ -1,0 +1,42 @@
+name: Android checks
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - run: ./gradlew :livetv:testDebugUnitTest :livetv:assembleDebug --no-daemon
+      - name: Build isolated playback lab without release credentials
+        run: ./gradlew :livetv:assembleRelease -PplaybackLab=true --no-daemon
+      - name: Verify transport parser names in the optimized lab
+        run: python3 tools/check_extractor_names.py livetv/build/outputs/mapping/release/mapping.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: playback-lab
+          path: livetv/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+          retention-days: 1
+  playback:
+    needs: test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: playback-lab
+          path: lab
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Run signed-offline lab logic on an isolated Android emulator
+        run: bash tools/emulator-check.sh

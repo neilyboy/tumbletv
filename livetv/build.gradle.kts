@@ -16,13 +16,14 @@ val releaseStoreFile = System.getenv("TUMBLETV_KEYSTORE_FILE") ?: keystoreProps.
 val releaseStorePassword = System.getenv("TUMBLETV_STORE_PASSWORD") ?: keystoreProps.getProperty("storePassword")
 val releaseKeyAlias = System.getenv("TUMBLETV_KEY_ALIAS") ?: keystoreProps.getProperty("keyAlias")
 val releaseKeyPassword = System.getenv("TUMBLETV_KEY_PASSWORD") ?: keystoreProps.getProperty("keyPassword")
+val playbackLab = providers.gradleProperty("playbackLab").orNull == "true"
 
 android {
     namespace = "tv.vanilla.live"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "tv.vanilla.live"
+        applicationId = if (playbackLab) "tv.vanilla.live.lab" else "tv.vanilla.live"
         minSdk = 26
         targetSdk = 34
         versionCode = ((System.currentTimeMillis() / 1000 - 1767225600) / 60).toInt()
@@ -44,8 +45,9 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
-            signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "extractor-names.pro")
+            signingConfig = if (playbackLab) signingConfigs.getByName("debug")
+                else signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }
     }
     compileOptions {
@@ -71,6 +73,8 @@ dependencies {
     implementation("androidx.media3:media3-exoplayer-hls:1.4.1")
     implementation("androidx.media3:media3-ui:1.4.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    testImplementation("org.json:json:20240303")
     testImplementation("junit:junit:4.13.2")
     testImplementation("net.sf.kxml:kxml2:2.3.0")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
