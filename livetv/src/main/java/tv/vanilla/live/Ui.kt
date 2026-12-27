@@ -1548,7 +1548,7 @@ fun backdrop(l: Look, accent: Color, base: Color = Palette.bg): Brush {
 /** A grid of swatches beside the settings list. Moving onto one previews it; OK or Back closes. */
 @Composable
 internal fun ColorPicker(title: String, opts: List<Triple<String, String, Brush>>, current: String, accent: Color,
-                        onFocus: (String) -> Unit, done: () -> Unit, left: () -> Unit) {
+                        onFocus: (String) -> Unit, onPick: (String) -> Unit, done: () -> Unit, left: () -> Unit) {
     val req = remember { FocusRequester() }
     var name by remember { mutableStateOf(opts.firstOrNull { it.first == current }?.second ?: "") }
     var had by remember { mutableStateOf(false) }
@@ -1569,7 +1569,7 @@ internal fun ColorPicker(title: String, opts: List<Triple<String, String, Brush>
             items(opts.size) { i ->
                 val (k, n, b) = opts[i]
                 Surface(
-                    onClick = { onFocus(k); done() },
+                    onClick = { onPick(k); done() },
                     modifier = (if (i == start) Modifier.focusRequester(req) else Modifier).size(52.dp)
                         .onFocusChanged { if (it.isFocused) { name = n; hover = k } },
                     shape = ClickableSurfaceDefaults.shape(CircleShape),

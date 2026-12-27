@@ -115,7 +115,7 @@ internal fun SettingsTab(a: MainActivity, accent: Color) {
                     Surface(
                         onClick = { section = s },
                         modifier = Modifier.focusRequester(chips.getValue(s)).onFocusChanged {
-                            if (it.isFocused) { focusedChip = s; section = s; current = null } else if (focusedChip == s) focusedChip = null
+                            if (it.isFocused) { focusedChip = s; section = s; current = null; armed.value = null } else if (focusedChip == s) focusedChip = null
                         }.jump(firstRow, null),
                         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
                         colors = ClickableSurfaceDefaults.colors(
@@ -132,7 +132,7 @@ internal fun SettingsTab(a: MainActivity, accent: Color) {
                         contentPadding = PaddingValues(start = 6.dp, end = 6.dp, top = 4.dp, bottom = 48.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         itemsIndexed(rows, key = { _, r -> r.id }) { i, r ->
-                            PrefItem(r, if (i == 0) Modifier.focusRequester(firstRow).jump(null, chips.getValue(section)) else Modifier) { current = r.id }
+                            PrefItem(r, if (i == 0) Modifier.focusRequester(firstRow).jump(null, chips.getValue(section)) else Modifier) { if (current != r.id) armed.value = null; current = r.id }
                         }
                         if (section == PrefSection.Sources) item("lineup") {
                             Text("${a.channels.value.size} channels   ·   ${a.config.value?.feeds()?.joinToString(", ") { it.name } ?: ""}",
@@ -148,9 +148,14 @@ internal fun SettingsTab(a: MainActivity, accent: Color) {
             val opts = if (what == "accent") Look.ACCENTS.map { (k, n) -> Triple(k, n, SolidColor(if (k.isBlank()) cfgAccent else parseColor(k, cfgAccent)) as Brush) }
                 else listOf(Triple("home", "Home wallpaper", Brush.linearGradient(listOf(lerp(accent, Color.Black, 0.3f), Color(0xFF223A52), Color(0xFF0B0D12))) as Brush)) +
                     Look.BACKGROUNDS.map { (k, t) -> Triple(k, k.replaceFirstChar { it.uppercase() }, backdrop(Look(background = k), accent, t.first)) }
+            // Swatches only preview. Nothing is saved, and a theme sent from Home is left alone, until OK picks a different one.
+            val saved = remember(what) { if (what == "accent") l.accent else l.background }
+            fun Look.with(k: String) = if (what == "accent") copy(accent = k) else copy(background = k, scene = if (k == saved) scene else null)
+            DisposableEffect(what) { onDispose { a.endPreview() } }
             Box(Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 40.dp)) {
-                ColorPicker(if (what == "accent") "Accent color" else "Background", opts, if (what == "accent") l.accent else l.background, accent,
-                    onFocus = { k -> a.setLook(if (what == "accent") a.look.value.copy(accent = k) else a.look.value.copy(background = k)) },
+                ColorPicker(if (what == "accent") "Accent color" else "Background", opts, saved, accent,
+                    onFocus = { k -> a.previewLook(a.look.value.with(k)) },
+                    onPick = { k -> a.endPreview(); if (k != saved) a.setLook(a.look.value.with(k)) },
                     done = closePicker, left = { pick = null })
             }
         }
@@ -171,19 +176,29 @@ private fun prefRows(a: MainActivity, section: PrefSection, l: Look, groups: Lis
                      accReq: FocusRequester, bgReq: FocusRequester, accent: Color, pick: (String) -> Unit): List<PrefRow> {
     val pct = { v: Int -> "$v%" }
     fun look(change: Look.() -> Look) = a.setLook(a.look.value.change())
+    val themed = a.homeThemed()
     return when (section) {
         PrefSection.Display -> listOfNotNull(
             PrefScale("scale", "Screen size", "Shrinks or grows everything on screen. Lower it if the edges are cut off; raise it if things look small from the couch.",
                 (l.scale * 100).roundToInt(), 70, 145, 5, pct, { look { copy(scale = 1f) } }) { v -> look { copy(scale = v / 100f) } },
             PrefScale("text", "Text size", "Changes lettering only, leaving cards, rows and artwork the same size.",
                 (l.text * 100).roundToInt(), 85, 140, 5, pct, { look { copy(text = 1f) } }) { v -> look { copy(text = v / 100f) } },
-            PrefAction("accent", "Accent color", "Tints progress bars and small details. Remote focus and selection always stay mint green.",
-                Look.ACCENTS.firstOrNull { it.first == l.accent }?.second ?: l.accent, accent, accReq) { pick("accent") },
-            PrefAction("background", "Background", "The backdrop behind every screen. Picking one here replaces a theme sent from Home.",
-                if (l.background == "home") "Home wallpaper" else l.background.replaceFirstChar { it.uppercase() }, Palette.bg, bgReq) { pick("background") },
+            if (l.background == "gander slate") PrefAction("accent", "Accent color",
+                "Gander Slate always uses mint green. Choose a different background to pick your own accent.", "Mint   ·   part of Gander Slate", accent, accReq, run = {})
+            else PrefAction("accent", "Accent color", "Tints progress bars and small details. Remote focus and selection always stay mint green." +
+                if (themed) " Picking one here replaces the theme sent from Home." else "",
+                Look.ACCENTS.firstOrNull { it.first == l.accent }?.second ?: if (themed) "From Home" else l.accent, accent, accReq) { pick("accent") },
+            PrefAction("background", "Background", "The backdrop behind every screen. Moving over a swatch only previews it; OK saves it." +
+                if (themed) " Saving a different one replaces the theme sent from Home." else "",
+                (if (l.background == "home") "Home wallpaper" else l.background.replaceFirstChar { it.uppercase() }) + if (themed) "   ·   from Home" else "",
+                Palette.bg, bgReq) { pick("background") },
             if (l.background == "home") PrefScale("wall", "Wallpaper strength", "How strongly the Home wallpaper shows through behind TumbleTV.",
                 l.wallOpacity, 10, 100, 5, pct, { look { copy(wallOpacity = 50) } }) { v -> look { copy(wallOpacity = v) } } else null,
-            PrefAction("reset", "Reset appearance", "Returns sizes, colors and guide layout to how TumbleTV first looked.") { a.setLook(Look()) },
+            PrefAction("reset", "Reset appearance", "Returns sizes, colors and guide layout to how TumbleTV first looked." +
+                if (themed) " This also drops the theme sent from Home." else "",
+                if (armed.value == "reset") "Press OK again to reset" else "") {
+                if (armed.value == "reset") { armed.value = null; a.setLook(Look()) } else armed.value = "reset"
+            },
         )
         PrefSection.Guide -> {
             val layouts = Look.LAYOUTS.keys.toList()
