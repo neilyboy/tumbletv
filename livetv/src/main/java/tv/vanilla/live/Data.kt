@@ -570,8 +570,7 @@ fun findChannelsForGame(game: Game, channels: List<Channel>, epg: Map<String, Li
 fun findChannelForGame(game: Game, channels: List<Channel>, epg: Map<String, List<Programme>>, aliases: Map<String, List<String>>): Channel? =
     findChannelsForGame(game, channels, epg, aliases).firstOrNull { candidate ->
         val now = System.currentTimeMillis()
-        candidate.confirmedUntil > now || (candidate.reason == "network" &&
-            epg[candidate.channel.tvgId].orEmpty().none { it.start <= now && it.stop > now })
+        candidate.confirmedUntil > now
     }?.channel
 
 fun nowNext(list: List<Programme>?): Pair<Programme?, Programme?> {

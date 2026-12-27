@@ -15,14 +15,17 @@ class GameMatchingTest {
     private fun guide(title: String) = mapOf("id1" to listOf(Programme(now - 1, now + 3_600_000, title, "")))
 
     @Test fun multipleRemindersCanBeDueEvenWhenTheFirstHasNoChannel() {
-        val missing = game.copy(id = "reminder-1", networks = listOf("Unavailable"))
+        val missing = game.copy(id = "reminder-1", networks = listOf("Unavailable"),
+            home = team("CCC", "Gamma", "Gamma City"))
         val available = game.copy(id = "reminder-2")
         val games = listOf(missing, available)
         val reminders = games.map(::gameKey).toSet()
         val due = dueKickoffs(games, emptySet(), reminders)
         assertEquals(games, due)
         val channels = listOf(ch(1, "ESPN"))
-        assertEquals(available, due.first { findChannelForGame(it, channels, emptyMap(), emptyMap()) != null })
+        assertEquals(null, findChannelForGame(available, channels, emptyMap(), emptyMap()))
+        val listing = guide("Alpha at Beta")
+        assertEquals(available, due.first { findChannelForGame(it, channels, listing, emptyMap()) != null })
     }
 
     @Test fun networkPlusGuideOutranksNetworkOnlyAndAllVariantsRemain() {
