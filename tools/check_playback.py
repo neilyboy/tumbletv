@@ -49,10 +49,15 @@ def trial(case):
     if count(case):
         raise RuntimeError("Restart the fixture before repeating a case")
     adb("shell", "am", "force-stop", PACKAGE)
-    config = {"livetv": {"m3u_url": BASE + "/lab.m3u", "leagues": []}}
-    payload = base64.b64encode(json.dumps(config).encode()).decode()
+    extras = []
+    if PACKAGE == "tv.vanilla.live" and os.getenv("LAB_REUSE_PLAYLIST") == "1":
+        print("Using saved emulator lineup without source extras", flush=True)
+    else:
+        config = {"livetv": {"m3u_url": BASE + "/lab.m3u", "leagues": []}}
+        payload = base64.b64encode(json.dumps(config).encode()).decode()
+        extras = ["--es", "config_b64", payload]
     out = adb("shell", "am", "start", "-W", "-n", PACKAGE + "/tv.vanilla.live.MainActivity",
-              "--es", "config_b64", payload, "--es", "tune", case)
+              *extras, "--es", "tune", case)
     if "Status: ok" not in out:
         raise RuntimeError("Lab launch failed")
     deadline = time.monotonic() + 25

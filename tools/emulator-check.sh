@@ -59,7 +59,13 @@ if [[ ${1:-} == published ]]; then
     echo 'Published package already exists on the disposable emulator'
     exit 1
   fi
-  for n in 5 6 7; do
+  case "${2:-via-rc6}" in
+    direct) releases=(5 7) ;;
+    via-rc6) releases=(5 6 7) ;;
+    *) echo 'Invalid upgrade route'; exit 1 ;;
+  esac
+  export LAB_PUBLISHED_EMULATOR=1
+  for n in "${releases[@]}"; do
     apk="signed/TumbleTV-v0.2.4-rc.$n.apk"
     echo "RC$n: checking application ID and signer"
     test "$(apkanalyzer manifest application-id "$apk")" = "$package" || { echo 'Unexpected application ID'; exit 1; }
@@ -72,9 +78,15 @@ if [[ ${1:-} == published ]]; then
     version=$(apkanalyzer manifest version-code "$apk")
     adb shell dumpsys package "$package" | grep -F "versionCode=$version "
     current=$(adb shell pm list packages -U "$package" | tr -d '\r' | grep -E '^package:tv\.vanilla\.live uid:[0-9]+$')
-    if [[ $n == 5 ]]; then identity=$current; else test "$current" = "$identity"; fi
+    if [[ $n == 5 ]]; then
+      identity=$current
+      echo 'Seed RC5 with a disposable playlist and verify motion before upgrade'
+      python3 tools/check_playback.py Clean
+    else
+      test "$current" = "$identity"
+    fi
   done
-  export LAB_PUBLISHED_EMULATOR=1
+  export LAB_REUSE_PLAYLIST=1
 else
   apks=(lab/*.apk)
   test "${#apks[@]}" = 1

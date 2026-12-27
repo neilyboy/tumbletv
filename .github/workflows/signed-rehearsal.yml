@@ -9,6 +9,10 @@ permissions:
   contents: read
 jobs:
   signed:
+    strategy:
+      fail-fast: false
+      matrix:
+        route: [direct, via-rc6]
     runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:
@@ -29,4 +33,4 @@ jobs:
           done
           sha256sum -c ../tools/published.sha256
       - name: Check Android upgrades and play only the loopback test pattern
-        run: bash tools/emulator-check.sh published
+        run: bash tools/emulator-check.sh published "${{ matrix.route }}"
