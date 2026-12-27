@@ -479,7 +479,7 @@ internal fun gameAlternates(chosen: Channel, candidates: List<GameStreamCandidat
     candidates.asSequence().filter { it.confirmedUntil > now && it.channel.tileKey() != chosen.tileKey() }
         .distinctBy { it.channel.tileKey() }.take(2).toList()
 
-private val nonLiveGame = Regex("""\b(replay|encore|highlights?|recap|preview|pregame|postgame|condensed|classic|re-air)\b""", RegexOption.IGNORE_CASE)
+private val nonLiveGame = Regex("""\b(replay|encore|highlights?|recap|preview|pre[- ]?game|post[- ]?game|condensed|classic|re-air|black[- ]?out|in[- ]game game ?day|studio show|documentary)\b""", RegexOption.IGNORE_CASE)
 private val matchSeparator = Regex("""\s(?:at|vs\.?|versus|@|v\.?)\s""", RegexOption.IGNORE_CASE)
 
 /** Heavy on big lineups (tens of thousands of channels): call off the main thread. */
@@ -508,16 +508,23 @@ fun findChannelsForGame(game: Game, channels: List<Channel>, epg: Map<String, Li
     val replay = BooleanArray(channels.size)
     for ((i, ch) in channels.withIndex()) {
         if (ch.idleEventSlot) continue
+        if (game.state == "in" && nonLiveGame.containsMatchIn(ch.name)) {
+            replay[i] = true
+            continue
+        }
+        var activeRows = 0
         named[i] = matchup(ch.name) && !nonLiveGame.containsMatchIn(ch.name)
         for (pr in epg[ch.tvgId].orEmpty()) {
             if (pr.stop <= now || pr.start > now + 30 * 60_000 || pr.stop <= pr.start) continue
+            if (pr.start <= now) activeRows++
             if (game.state == "in" && nonLiveGame.containsMatchIn(pr.title)) {
                 if (pr.start <= now) replay[i] = true
                 continue
             }
-            if (!matchup(pr.title) && (matchSeparator.containsMatchIn(pr.title) || !matchup(pr.desc))) continue
+            if (!matchup(pr.title) && (game.state == "in" || matchSeparator.containsMatchIn(pr.title) || !matchup(pr.desc))) continue
             if (pr.start <= now) current[i] = pr.stop else upcoming[i] = true
         }
+        if (activeRows > 1 && game.state == "in") current[i] = 0L
     }
     fun tok(i: Int, n: String) = n.isNotEmpty() && " ${names[i]} ".contains(" $n ")
     val versus = Regex("""\b(vs\.?|versus)\b""", RegexOption.IGNORE_CASE)

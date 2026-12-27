@@ -54,6 +54,17 @@ class GameMatchingTest {
         assertEquals(choices[1], findChannelForGame(matchup, choices, guide, emptyMap()))
     }
 
+    @Test fun liveGuideDoesNotConfirmBlackoutsAnalysisOrAmbiguousRows() {
+        val channels = listOf(ch(1,"Event blackout"), ch(2,"Sports desk"), ch(3,"Local"), ch(4,"News"), ch(5,"Live"))
+        val match = Programme(now-1000, now+600000, "Alpha at Beta", "")
+        val news = Programme(now-1000, now+600000, "Evening News", "Alpha at Beta")
+        val guide = mapOf("id1" to listOf(match),
+            "id2" to listOf(Programme(now-1000, now+600000, "Alpha at Beta NFL Football In-Game Gameday", "")),
+            "id3" to listOf(match, news), "id4" to listOf(news), "id5" to listOf(match))
+        assertEquals(listOf(5), findChannelsForGame(game.copy(state="in"), channels, guide, emptyMap())
+            .filter { it.confirmedUntil > now }.map { it.channel.index })
+    }
+
     @Test fun currentMatchOutranksBigNetworkAndUpcomingCoverage() {
         val channels = listOf(ch(1,"ESPN"), ch(2,"Event"), ch(3,"Alternate"), ch(4,"Regional"),
             ch(5,"Alpha vs Beta"), ch(6,"Replay"), ch(7,"ESPN"), ch(8,"Station"))

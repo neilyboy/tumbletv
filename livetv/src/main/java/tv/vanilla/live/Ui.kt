@@ -1862,7 +1862,7 @@ private fun StreamPicker(a: MainActivity, g: Game, accent: Color) {
                                     Text(m.channel.name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(nowNext.first?.title ?: m.channel.group, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                                Pill(m.reason.uppercase(), accent.copy(alpha = 0.18f), accent)
+                                Text(m.reason.uppercase(), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
