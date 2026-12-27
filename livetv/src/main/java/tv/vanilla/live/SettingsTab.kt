@@ -116,6 +116,9 @@ internal fun SettingsTab(a: MainActivity, accent: Color) {
                         onClick = { section = s },
                         modifier = Modifier.focusRequester(chips.getValue(s)).onFocusChanged {
                             if (it.isFocused) { focusedChip = s; section = s; current = null; armed.value = null } else if (focusedChip == s) focusedChip = null
+                        }.onPreviewKeyEvent { ev ->
+                            ev.type == KeyEventType.KeyDown && (ev.key == Key.DirectionRight && s == PrefSection.entries.last() ||
+                                ev.key == Key.DirectionLeft && s == PrefSection.entries.first())
                         }.jump(firstRow, null),
                         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
                         colors = ClickableSurfaceDefaults.colors(
@@ -293,7 +296,9 @@ private fun PrefItem(r: PrefRow, modifier: Modifier, onFocus: () -> Unit) {
         modifier = (if (anchor != null) modifier.focusRequester(anchor) else modifier).fillMaxWidth()
             .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocus() }
             .onPreviewKeyEvent { ev ->
-                if (step == null || ev.type != KeyEventType.KeyDown) false
+                // Rows with nothing to adjust swallow Left and Right so focus cannot wander up to the top bar.
+                if (ev.type != KeyEventType.KeyDown) false
+                else if (step == null) ev.key == Key.DirectionLeft || ev.key == Key.DirectionRight
                 else when (ev.key) {
                     Key.DirectionLeft -> { step(-1); true }
                     Key.DirectionRight -> { step(1); true }
