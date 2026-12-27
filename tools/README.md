@@ -6,6 +6,8 @@ Run the production player logic against a generated moving test pattern, without
 
 ## Prepare
 
+The separate Published player rehearsal workflow uses only a disposable GitHub-hosted emulator. It verifies the published RC5, RC6 and RC7 APK hashes and signer, upgrades RC5 to RC6 to RC7 without uninstalling, checks the Android package UID, then exercises the scene receiver and four generated-stream cases on RC7. It does not test a direct RC5-to-RC7 upgrade, preservation of user settings, physical TV hardware or real channels. Keep the public APK pins in published.sha256 synchronized with the version sequence. No signing key is needed. The local procedure below remains lab-only.
+
 1. Use a test TV with authorized Android debugging, a development machine with Android SDK, Java 17, Python 3, ADB and FFmpeg with libx264. Keep both devices on a trusted network. Never give the lab real credentials.
 2. From the repository root build the isolated APK. The lab uses a local debug key, a distinct application ID and its own Glance provider. The normal release package is not a substitute. CI also retains the lab APK for one day on pull request checks.
 

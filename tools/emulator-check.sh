@@ -48,9 +48,29 @@ adb shell input keyevent KEYCODE_WAKEUP
 adb shell wm dismiss-keyguard
 adb shell wm size 720x1280
 adb shell wm density 240
-apks=(lab/*.apk)
-test "${#apks[@]}" = 1
-test "$(apkanalyzer manifest application-id "${apks[0]}")" = tv.vanilla.live.lab
-adb install "${apks[0]}"
-adb shell am broadcast --include-stopped-packages -a tv.vanilla.live.HOME_STYLE -n tv.vanilla.live.lab/tv.vanilla.live.HomeStyleReceiver --es palette slate --es rgb F1F2F4 --es sceneStyle ridge:dark:circle:s:left | grep -F GANDER_SCENE_OK
+package=tv.vanilla.live.lab
+if [[ ${1:-} == published ]]; then
+  package=tv.vanilla.live
+  (cd signed && sha256sum -c ../tools/published.sha256)
+  signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
+  test -z "$(adb shell pm path "$package")"
+  for n in 5 6 7; do
+    apk="signed/TumbleTV-v0.2.4-rc.$n.apk"
+    test "$(apkanalyzer manifest application-id "$apk")" = "$package"
+    "$signer" verify --print-certs "$apk" | grep -Fx 'Signer #1 certificate SHA-256 digest: b6a3ec826bbcd24aca014a4ddbe3bb700ed4a88a8ebcda0f77070121e0b4d8cf'
+    test "$(adb shell getprop ro.serialno | tr -d '\r')" = "$LAB_EXPECTED_SERIAL"
+    adb install -r "$apk"
+    version=$(apkanalyzer manifest version-code "$apk")
+    adb shell dumpsys package "$package" | grep -F "versionCode=$version "
+    current=$(adb shell pm list packages -U "$package" | tr -d '\r' | grep -E '^package:tv\.vanilla\.live uid:[0-9]+$')
+    if [[ $n == 5 ]]; then identity=$current; else test "$current" = "$identity"; fi
+  done
+  export LAB_PUBLISHED_EMULATOR=1
+else
+  apks=(lab/*.apk)
+  test "${#apks[@]}" = 1
+  test "$(apkanalyzer manifest application-id "${apks[0]}")" = "$package"
+  adb install "${apks[0]}"
+fi
+adb shell am broadcast --include-stopped-packages -a tv.vanilla.live.HOME_STYLE -n "$package/tv.vanilla.live.HomeStyleReceiver" --es palette slate --es rgb F1F2F4 --es sceneStyle ridge:dark:circle:s:left | grep -F GANDER_SCENE_OK
 python3 tools/check_playback.py

@@ -37,10 +37,10 @@ def count(case):
 
 def frame():
     # Only return presentation timestamps, never screenshots or layer names.
-    script = """dumpsys SurfaceFlinger --list | grep -F SurfaceView | grep -F tv.vanilla.live.lab |
+    script = """dumpsys SurfaceFlinger --list | grep -F SurfaceView | grep -F PACKAGE_NAME |
     while IFS= read -r layer; do
         dumpsys SurfaceFlinger --latency "$layer" | awk 'NF==3 && $2>0 && $2<9e18 {print $2}'
-    done"""
+    done""".replace("PACKAGE_NAME", PACKAGE)
     return max((int(v) for v in adb("shell", script).split() if v.isdigit()), default=0)
 
 
@@ -111,6 +111,11 @@ def trial(case):
 
 
 if __name__ == "__main__":
+    if os.getenv("LAB_PUBLISHED_EMULATOR") == "1":
+        if (os.getenv("GITHUB_ACTIONS") != "true" or os.getenv("RUNNER_ENVIRONMENT") != "github-hosted"
+                or TARGET != "emulator-5554" or adb("shell", "getprop", "ro.kernel.qemu") != "1"):
+            sys.exit("Published player checks require the disposable hosted emulator")
+        PACKAGE = "tv.vanilla.live"
     cases = sys.argv[1:] or ["Short", "Freeze", "Ended", "Leave"]
     if not all(case in CASES for case in cases):
         sys.exit("Unknown case")

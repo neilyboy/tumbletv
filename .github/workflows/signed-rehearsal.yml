@@ -1,0 +1,32 @@
+name: Published player rehearsal
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/signed-rehearsal.yml'
+      - 'tools/**'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  signed:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Fetch only published APKs and verify pinned bytes
+        run: |
+          mkdir signed
+          cd signed
+          for n in 5 6 7; do
+            tag="v0.2.4-rc.$n"
+            curl -fsSL --retry 3 --proto '=https' --proto-redir '=https' -O "https://github.com/neilyboy/tumbletv/releases/download/$tag/TumbleTV-$tag.apk"
+          done
+          sha256sum -c ../tools/published.sha256
+      - name: Check Android upgrades and play only the loopback test pattern
+        run: bash tools/emulator-check.sh published
