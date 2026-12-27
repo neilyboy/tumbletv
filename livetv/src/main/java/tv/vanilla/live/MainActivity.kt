@@ -96,6 +96,14 @@ class MainActivity : ComponentActivity() {
     val sportsOrder = mutableIntStateOf(0)
     val kickoff = mutableStateOf<Pair<Game, Channel>?>(null)
     val streamPickerGame = mutableStateOf<Game?>(null)
+    internal val checkingGame = mutableStateOf<String?>(null)
+    private val selection = GameSelection { checkingGame.value = it }
+    private var consumedGameBack = false
+    internal fun cancelGameCheck() = selection.cancel()
+    private fun checkGame(g: Game, use: (List<GameStreamCandidate>) -> Unit) {
+        val label = listOf(g.away.abbr, g.home.abbr).filter { it.isNotBlank() }.joinToString(" at ").ifBlank { g.name }
+        selection.start(lifecycleScope, label, { confirmedGameOrder(g) }, use)
+    }
     /** The game last opened from the board, so Back can return focus to its card. */
     val returnGame = mutableStateOf<String?>(null)
     val gameRestore = mutableIntStateOf(0)
@@ -110,8 +118,8 @@ class MainActivity : ComponentActivity() {
     fun reportWrongGame(g: Game, ch: Channel) {
         saveWrongFeeds(markWrongFeed(wrongFeeds.value, gameKey(g), ch.tileKey(), System.currentTimeMillis()))
         android.util.Log.i("TumbleHealth", "wrong_game")
-        lifecycleScope.launch {
-            val order = confirmedGameOrder(g).filter { it.channel.url != ch.url }
+        checkGame(g) { matches ->
+            val order = matches.filter { it.channel.url != ch.url }
             val next = order.firstOrNull()
             if (next != null) {
                 Toast.makeText(this@MainActivity, "Thanks. Skipping ${ch.name} for this game and trying ${next.channel.name}", Toast.LENGTH_LONG).show()
@@ -135,6 +143,7 @@ class MainActivity : ComponentActivity() {
     }
 
     fun toggleReminder(g: Game) {
+        cancelGameCheck()
         if (g.state != "pre") { streamPickerGame.value = g; return }
         val k = gameKey(g)
         val s = reminders.value.toMutableSet()
@@ -173,6 +182,21 @@ class MainActivity : ComponentActivity() {
 
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         val k = event.keyCode
+        if (k == KeyEvent.KEYCODE_BACK) {
+            if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) consumedGameBack = cancelGameCheck()
+            if (consumedGameBack) {
+                if (event.action == KeyEvent.ACTION_UP) consumedGameBack = false
+                return true
+            }
+        }
+        if (checkingGame.value != null && event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+            when (k) {
+                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_DPAD_LEFT,
+                KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_CHANNEL_UP, KeyEvent.KEYCODE_CHANNEL_DOWN,
+                KeyEvent.KEYCODE_LAST_CHANNEL, KeyEvent.KEYCODE_GUIDE, KeyEvent.KEYCODE_MENU,
+                KeyEvent.KEYCODE_SEARCH, in KeyEvent.KEYCODE_0..KeyEvent.KEYCODE_9 -> cancelGameCheck()
+            }
+        }
         showRemind.value?.let { (_, ch) ->
             val ok = k == android.view.KeyEvent.KEYCODE_DPAD_CENTER || k == android.view.KeyEvent.KEYCODE_ENTER
             if (ok || k == android.view.KeyEvent.KEYCODE_BACK) {
@@ -275,6 +299,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun setProfile(p: Profile) {
+        if (profile.value != p) cancelGameCheck()
         if (profile.value.name != p.name) {
             livePlayback.close()
             adultUnlocked.value = false
@@ -289,6 +314,7 @@ class MainActivity : ComponentActivity() {
     val resume = mutableStateOf<List<Resume>>(emptyList())
 
     fun playVod(url: String, title: String, subtitle: String, poster: String, key: String, who: String = profile.value.name, apiKey: String? = null) {
+        cancelGameCheck()
         livePlayback.close()
         startActivity(
             Intent(this, VodPlayerActivity::class.java)
@@ -310,6 +336,8 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onStop() {
+        cancelGameCheck()
+        consumedGameBack = false
         super.onStop()
         previewBack.reset()
         livePlayback.onStop()
@@ -483,6 +511,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onNewIntent(intent: Intent) {
+        cancelGameCheck()
         super.onNewIntent(intent)
         if (applyIntent(intent)) reload(true) else { pendingTune?.let { tryTune() }; openPendingVod() }
     }
@@ -660,10 +689,13 @@ class MainActivity : ComponentActivity() {
     }
 
     fun play(ch: Channel, startAt: Long = 0L, sourceUrl: String? = null, game: Game? = null, gameOrder: List<GameStreamCandidate>? = null) {
+        cancelGameCheck()
+        if (game != null) returnGame.value = gameKey(game)
         livePlayback.play(ch, preview = false, startAt = startAt, sourceUrl = sourceUrl, game = game, gameOrder = gameOrder)
     }
 
     fun preview(ch: Channel) {
+        cancelGameCheck()
         livePlayback.play(ch, preview = true)
     }
 
@@ -743,9 +775,7 @@ class MainActivity : ComponentActivity() {
     }
 
     fun playGame(g: Game) {
-        returnGame.value = gameKey(g)
-        lifecycleScope.launch {
-            val order = confirmedGameOrder(g)
+        checkGame(g) { order ->
             val best = order.firstOrNull()
             if (best != null) play(best.channel, game = g, gameOrder = order) else streamPickerGame.value = g
         }

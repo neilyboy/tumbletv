@@ -1,5 +1,7 @@
 # TumbleTV
 
+When a game takes a moment to open, **Checking feeds** shows the matchup. Press Back to cancel the lookup without leaving the page. Moving to another card or switching tabs also cancels the pending selection. A late response cannot replace your newer choice. If you reported a wrong game, cancelling the search for an alternative does not erase the report.
+
 On Game Day, **5 EPG** means five distinct feeds have a current guide match for that game. Hold OK on a live card to compare guide-checked feeds with other options. The count excludes feeds you reported and does not guarantee playback.
 
 The stream picker can reuse a recent card scan on the same visible lineup, guide and network aliases. Results expire at the next listing boundary, when a show enters the 30-minute lookahead, or after one minute, whichever comes first. Reports are applied separately so you can still restore a feed. Automatic tuning checks the guide independently.

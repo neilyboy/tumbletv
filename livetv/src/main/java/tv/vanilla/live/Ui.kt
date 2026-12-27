@@ -125,6 +125,7 @@ fun LiveApp(a: MainActivity) {
     val spotlight = remember(tab, preview, look.layout) { mutableStateOf<GuideSpotlight?>(null) }
     val tabState = rememberSaveableStateHolder()
     fun pickTab(next: Tab) {
+        if (tab != next) a.cancelGameCheck()
         if (mode == LivePresentation.Mode.Preview && !keepsPreview(next)) live.close()
         tab = next
     }
@@ -135,6 +136,7 @@ fun LiveApp(a: MainActivity) {
     var topFocused by remember { mutableStateOf(false) }
     var lastBack by remember { mutableStateOf(0L) }
     BackHandler(enabled = a.status.value != "setup" && a.pinFor.value == null && a.adultPinAction.value == null && !a.showPicker.value && !a.mvPicker.value && a.streamPickerGame.value == null) {
+        if (a.cancelGameCheck()) return@BackHandler
         if (fullscreen) {
             // Back returns to where the channel was opened: the game board keeps its place and the stream keeps playing.
             tab = fullscreenReturnTab(tab)
@@ -215,6 +217,21 @@ fun LiveApp(a: MainActivity) {
             live.Video(video)
             if (fullscreen) live.FullscreenControls()
             else Box(video, contentAlignment = Alignment.Center) { live.Status(Modifier) }
+        }
+        a.checkingGame.value?.let { label ->
+            var visible by remember(label) { mutableStateOf(false) }
+            LaunchedEffect(label) { delay(180); visible = true }
+            if (visible) Row(
+                Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp).widthIn(max = 640.dp)
+                    .clip(RoundedCornerShape(28.dp)).background(Palette.card)
+                    .padding(horizontal = 20.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(Modifier.size(9.dp).background(accent, CircleShape))
+                Text("Checking feeds  ·  $label", color = Palette.text, fontSize = 16.sp,
+                    modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text("Back to cancel", color = Palette.sub, fontSize = 14.sp)
+            }
         }
         if (a.mvPicker.value) MultiviewPicker(a, accent)
         a.streamPickerGame.value?.let { StreamPicker(a, it, accent) }
