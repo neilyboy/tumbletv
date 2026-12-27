@@ -779,8 +779,8 @@ private fun LocalSportsBoard(a: MainActivity, c: LiveConfig?, accent: Color) {
 }
 
 @Composable
-private fun BoardAction(label: String, selected: Boolean, accent: Color, click: () -> Unit) {
-    Surface(onClick = click, shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
+private fun BoardAction(label: String, selected: Boolean, accent: Color, modifier: Modifier = Modifier, click: () -> Unit) {
+    Surface(onClick = click, modifier = modifier, shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
         colors = ClickableSurfaceDefaults.colors(containerColor = if (selected) Palette.selected else Palette.card,
             focusedContainerColor = Palette.focus, contentColor = if (selected) Palette.focus else Palette.text,
             focusedContentColor = Palette.onFocus),
@@ -863,10 +863,14 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
     var focusedProg by remember(selected, letter, locNet, locState) { mutableStateOf<Pair<Channel, Programme?>?>(null) }
     val gridState = rememberLazyListState()
     val chipFocus = remember { FocusRequester() }
-    // Up from the sub-chips and Down from the tabs go to the group chips; plain focus search skipped them.
+    val controls = remember { FocusRequester() }
+    var picking by remember { mutableStateOf<Long?>(null) }
+    var editTime by remember { mutableStateOf(false) }
+    var confirmJump by remember { mutableStateOf(false) }
+    // Controls stay composed even when scrolled; categories have their own lazy viewport.
     var chipOn by remember { mutableStateOf(false) }
     val chipUp = chipFocus.takeIf { chipOn }
-    DisposableEffect(chipUp) { a.tabDown.value = chipUp; onDispose { if (a.tabDown.value === chipUp) a.tabDown.value = null } }
+    DisposableEffect(controls) { a.tabDown.value = controls; onDispose { if (a.tabDown.value === controls) a.tabDown.value = null } }
     var gridFocused by remember { mutableStateOf(false) }
     var previousGroup by rememberSaveable { mutableStateOf(selected) }
     var previousLetter by rememberSaveable { mutableStateOf(letter) }
@@ -881,13 +885,22 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
     }
     var guideTime by remember { mutableLongStateOf(System.currentTimeMillis()) }
     // Left from the first show / Right from the last moves the timeline by half an hour (back up to a week for catch-up).
-    var offset by rememberSaveable { mutableLongStateOf(0L) }
-    var timeAnchor by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    val windowStart = guideTime - guideTime % (30 * 60_000L) + offset
+    // A picked slot is absolute, so it does not drift forward when the live clock ticks.
+    var fixedSlot by rememberSaveable { mutableStateOf<Long?>(null) }
+    val windowStart = fixedSlot ?: guideSlot(guideTime)
+    var timeAnchor by rememberSaveable { mutableLongStateOf(windowStart) }
+    fun goTo(target: Long?) {
+        guideTime = System.currentTimeMillis()
+        fixedSlot = target?.let { guideBound(it, guideTime) }?.takeUnless { it == guideSlot(guideTime) }
+        timeAnchor = fixedSlot ?: guideTime
+        focusedProg = null
+        picking = null
+    }
     val shift: (Int) -> Unit = { d ->
-        val before = offset
-        offset = (offset + d * 30 * 60_000L).coerceIn(-7 * 86_400_000L, 12 * 3_600_000L)
-        timeAnchor += offset - before
+        val before = fixedSlot ?: guideSlot(guideTime)
+        val after = guideBound(before + d * GUIDE_STEP, guideTime)
+        fixedSlot = after.takeUnless { it == guideSlot(guideTime) }
+        timeAnchor += after - before
     }
     LaunchedEffect(Unit) { while (true) { delay(30_000); guideTime = System.currentTimeMillis() } }
     val look = a.look.value
@@ -905,7 +918,7 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
         if (a.guideRestore.intValue == 0) return@LaunchedEffect
         val url = a.lastChannelUrl()
         val playing = chans.firstOrNull { it.url == url }
-        offset = 0
+        fixedSlot = null
         guideTime = System.currentTimeMillis()
         timeAnchor = guideTime
         letter = null
@@ -956,7 +969,13 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
         verticalTargetRow = null
     }
     DisposableEffect(Unit) {
-        val h: () -> Boolean = { if (gridFocused) { runCatching { chipFocus.requestFocus() }; true } else false }
+        val h: () -> Boolean = {
+            when {
+                picking != null -> { picking = null; confirmJump = false; true }
+                gridFocused -> { runCatching { chipFocus.requestFocus() }.onFailure { controls.requestFocus() }; true }
+                else -> false
+            }
+        }
         a.tabBack = h
         onDispose { if (a.tabBack === h) a.tabBack = null }
     }
@@ -973,36 +992,85 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
         }
         if (spotlight == null) GuideDetails(previewChannel, previewProgramme, schedule, guideTime, accent)
         else SideEffect { spotlight.value = GuideSpotlight(previewChannel, previewProgramme, schedule, guideTime) }
-        LazyRow(modifier = if (selected == LOCALS_NATIONAL || expanded) Modifier else downToNow, contentPadding = PaddingValues(horizontal = 48.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            item("grid:title") { Text(if (favoritesOnly) "Favorites" else "Classic grid", fontFamily = Palette.design?.family(), fontSize = 21.sp, fontWeight = FontWeight.SemiBold, color = Palette.text, modifier = Modifier.padding(end = 14.dp, top = 4.dp)) }
-            item("clock:now") { BoardAction("Now", offset == 0L, accent) {
-                offset = 0L
-                guideTime = System.currentTimeMillis()
-                timeAnchor = guideTime
-                focusedProg = null
-            } }
-            item("clock:evening") {
-                val evening = guideOffset(guideTime, 19)
-                if (evening != 0L && evening < 12 * 3_600_000L) BoardAction("7 PM", offset == evening, accent) {
-                    offset = evening
-                    timeAnchor = guideTime - guideTime % 1_800_000L + evening
-                    focusedProg = null
+        val evening = guideSlot(guideTime) + guideOffset(guideTime, look.primeHour)
+        val tomorrow = guideDate(guideTime, 1)
+        val picker = picking
+        val toolsMod = Modifier.fillMaxWidth().onPreviewKeyEvent { ev ->
+            val cursor = picking
+            if (cursor == null) {
+                ev.type == KeyEventType.KeyDown && ev.key == Key.DirectionDown && chipUp != null &&
+                    runCatching { chipUp.requestFocus(); true }.getOrDefault(false)
+            } else when (ev.key) {
+                Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight -> {
+                    if (ev.type == KeyEventType.KeyDown) {
+                        confirmJump = false
+                        when (ev.key) {
+                            Key.DirectionUp, Key.DirectionDown -> editTime = !editTime
+                            else -> {
+                                val delta = if (ev.key == Key.DirectionLeft) -1 else 1
+                                picking = guideBound(if (editTime) cursor + delta * GUIDE_STEP else guideDate(cursor, delta), guideTime)
+                            }
+                        }
+                    }
+                    true
                 }
+                Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                    if (ev.type == KeyEventType.KeyDown) confirmJump = true
+                    else if (confirmJump) { confirmJump = false; goTo(cursor) }
+                    true
+                }
+                else -> false
             }
-            if (letters.isNotEmpty()) item("filter:letters") {
-                BoardAction(letter ?: "A–Z", expanded, accent) {
+        }
+        Row(toolsMod.padding(horizontal = 48.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text(if (favoritesOnly) "Favorites" else "Guide", fontFamily = Palette.design?.family(), fontSize = 19.sp,
+                fontWeight = FontWeight.Bold, color = Palette.text)
+            Box(Modifier.width(1.dp).height(19.dp).background(Palette.sub.copy(alpha = .4f)))
+            Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).focusGroup().padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                BoardAction("Now", fixedSlot == null, accent, Modifier.focusRequester(controls)) { goTo(null) }
+                BoardAction("Tonight", fixedSlot == evening, accent) { goTo(evening) }
+                BoardAction("Tomorrow", fixedSlot == tomorrow, accent) { goTo(tomorrow) }
+                BoardAction("Jump to…", picker != null, accent) {
+                    editTime = false
+                    confirmJump = false
+                    picking = windowStart
+                }
+                if (letters.isNotEmpty()) BoardAction(letter ?: "A–Z", expanded, accent) {
                     showLetters = !showLetters
                     if (!showLetters) letter = null
                 }
+                if (chans.size >= 2) BoardAction("⊞  Multiview", false, accent) { a.mvPicker.value = true }
             }
-            if (chans.size >= 2) item("mv") {
-                Surface(
-                    onClick = { a.mvPicker.value = true },
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
-                    colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.focus, contentColor = Palette.text, focusedContentColor = Palette.onFocus),
-                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
-                ) { Text("⊞  Multiview", fontFamily = Palette.design?.family(), fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), maxLines = 1) }
+            Text(fmtDay(windowStart), color = if (fixedSlot == null) Palette.sub else Palette.focus,
+                fontSize = 15.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+        if (picker != null) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 48.dp, vertical = 4.dp)
+                .background(Palette.card, RoundedCornerShape(12.dp)).padding(8.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                listOf(fmtDay(picker).substringBefore(" · "), fmtTime(picker)).forEachIndexed { i, value ->
+                    val active = (i == 1) == editTime
+                    Text("‹   $value   ›", fontSize = 16.sp, fontWeight = FontWeight.Bold,
+                        color = if (active) Palette.onFocus else Palette.text,
+                        modifier = Modifier.background(if (active) Palette.focus else Palette.cardFocused, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 16.dp, vertical = 6.dp))
+                }
+                Text("Up / Down   Switch field     Left / Right   Adjust     OK   Go     Back   Cancel",
+                    color = Palette.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
+        }
+        Box(Modifier.fillMaxWidth().padding(horizontal = 48.dp).height(1.dp).background(Palette.sub.copy(alpha = .18f)))
+        val categoryState = rememberLazyListState(initialFirstVisibleItemIndex = groupNames.indexOf(selected).coerceAtLeast(0))
+        LaunchedEffect(selected, groupNames) {
+            val i = groupNames.indexOf(selected)
+            if (i >= 0 && focusedGroup == null && categoryState.layoutInfo.visibleItemsInfo.none { it.index == i })
+                categoryState.scrollToItem(i)
+        }
+        LazyRow(state = categoryState, modifier = (if (selected == LOCALS_NATIONAL || expanded) Modifier else downToNow)
+            .jump(null, controls), contentPadding = PaddingValues(horizontal = 48.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             items(groupNames, key = { it }) { g ->
                 val sel = g == selected
                 if (sel) DisposableEffect(Unit) { chipOn = true; onDispose { chipOn = false } }
@@ -1025,13 +1093,13 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
             SubChips(listOf<String?>(null) + networks, locNet, { it ?: "All networks" }, accent, Modifier, down = stateFocus, first = netFocus, up = chipUp) { locNet = it }
             SubChips(listOf<String?>(null) + states, locState, { it ?: "All states" }, accent, downToNow, nowFocus.takeIf { rows.isNotEmpty() }, first = stateFocus) { locState = it }
         }
-        BoxWithConstraints(Modifier.fillMaxSize().padding(top = 12.dp, start = 48.dp, end = 24.dp).onFocusChanged { gridFocused = it.hasFocus }) {
+        BoxWithConstraints(Modifier.fillMaxSize().padding(top = 4.dp, start = 48.dp, end = 24.dp).onFocusChanged { gridFocused = it.hasFocus }) {
             val chanW = (maxWidth * (if (look.guideLogos) .29f else .23f)).coerceIn(164.dp, if (look.guideLogos) 260.dp else 210.dp) * (look.channelColumn / 100f)
             val gridW = maxWidth - chanW - 8.dp
             val dpPerMs = gridW / windowMs.toFloat()
             Column {
                 Row(Modifier.padding(bottom = 6.dp)) {
-                    Text("${rows.size} channels  ·  ${fmtDay(windowStart)}", color = Palette.sub, fontWeight = FontWeight.Medium, fontFamily = Palette.design?.family(), fontSize = 13.sp, maxLines = 1, modifier = Modifier.width(chanW + 8.dp))
+                    Text("${rows.size} channels  ·  ${selected.orEmpty()}", color = Palette.sub, fontWeight = FontWeight.Medium, fontFamily = Palette.design?.family(), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(chanW + 8.dp))
                     val slots = look.guideHours * 2
                     for (i in 0 until slots) Text(fmtTime(windowStart + i * 30 * 60_000L), color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 13.sp, modifier = Modifier.width(gridW / slots))
                 }
@@ -1207,7 +1275,10 @@ private fun GuideRow(
         }
         Spacer(Modifier.width(8.dp))
         if (visible.isEmpty()) {
-            GuideCell(ch.name, "", dpPerMs * windowMs.toFloat(), false, accent, { a.preview(ch) }, { a.cellMenu.value = ch to null }, nowMod.then(verticalCell(true)).then(edge(true, true))) { onFocus(ch to null) }
+            val liveWindow = now in windowStart until end
+            GuideCell(if (liveWindow) ch.name else "No listings for this time", "", dpPerMs * windowMs.toFloat(), false, accent,
+                { if (liveWindow) a.preview(ch) else a.cellMenu.value = ch to null }, { a.cellMenu.value = ch to null },
+                nowMod.then(verticalCell(true)).then(edge(true, true))) { onFocus(ch to null) }
         } else {
             var cursor = windowStart
             val target = visible.firstOrNull { it.start <= now && it.stop > now } ?: visible.first()
@@ -1218,7 +1289,14 @@ private fun GuideRow(
                 val archived = Catchup.hasPast(ch, p, now)
                 GuideCell(
                     p.title, fmtTime(p.start), dpPerMs * (e - s).toFloat() - 4.dp, p.start <= now && p.stop > now, accent,
-                    { if (Catchup.hasPast(ch, p, System.currentTimeMillis())) a.playCatchup(ch, p) else a.preview(ch) }, { a.cellMenu.value = ch to p },
+                    {
+                        val at = System.currentTimeMillis()
+                        when {
+                            Catchup.hasPast(ch, p, at) -> a.playCatchup(ch, p)
+                            at in p.start until p.stop -> a.preview(ch)
+                            else -> a.cellMenu.value = ch to p
+                        }
+                    }, { a.cellMenu.value = ch to p },
                     (if (p === target) nowMod else Modifier).then(verticalCell(p === anchorTarget)).then(edge(vi == 0, vi == visible.lastIndex)),
                     archived = archived, elapsed = guideFraction(p, now),
                 ) { onFocus(ch to p) }

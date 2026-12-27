@@ -27,6 +27,7 @@ data class Look(
     /** Width of the guide's channel column, in percent of its standard width. */
     val channelColumn: Int = 100,
     val design: ThemeDesign? = null,
+    val primeHour: Int = 19,
 ) {
     /** Slate rows carry a progress rail, so its presets above Compact sit a little taller. */
     fun guideRowDp(): Int = if (rowDp > 0) rowDp else listOf(50, 62, 80)[rows.coerceIn(0, 2)] + if (background == "gander slate" && rows > 0) 14 else 0
@@ -39,7 +40,7 @@ data class Look(
             .putString("accent", accent).putString("background", background).putBoolean("logos", guideLogos)
             .putInt("hero", hero).putBoolean("show_adult", adult).putBoolean("empty", emptySlots).putString("layout", layout).putString("onnow", onNow)
             .putBoolean("channel_numbers", channelNumbers).putInt("wall", wallOpacity).putInt("row_dp", rowDp).putInt("chan_col", channelColumn)
-            .putString("studio_v1", design?.encode()).apply()
+            .putString("studio_v1", design?.encode()).putInt("prime_hour", primeHour).apply()
     }
 
     companion object {
@@ -99,6 +100,7 @@ data class Look(
                 p.getBoolean("channel_numbers", false), p.getInt("wall", 50),
                 rowDp = p.getInt("row_dp", 0), channelColumn = p.getInt("chan_col", 100),
                 design = ThemeDesign.decode(p.getString("studio_v1", null)),
+                primeHour = p.getInt("prime_hour", 19).coerceIn(16, 23),
             )
         }
 

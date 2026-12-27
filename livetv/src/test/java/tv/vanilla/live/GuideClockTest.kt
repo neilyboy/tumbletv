@@ -1,0 +1,30 @@
+package tv.vanilla.live
+
+import java.time.Instant
+import java.time.ZoneId
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class GuideClockTest {
+    private val zone = ZoneId.of("America/Chicago")
+    private fun ms(utc: String) = Instant.parse(utc).toEpochMilli()
+
+    @Test fun tomorrowPreservesLocalTimeAcrossClockChanges() {
+        val spring = ms("2026-03-07T16:43:00Z")
+        val fall = ms("2026-10-31T15:43:00Z")
+        assertEquals(ms("2026-03-08T15:30:00Z"), guideDate(spring, 1, zone = zone))
+        assertEquals(ms("2026-11-01T16:30:00Z"), guideDate(fall, 1, zone = zone))
+    }
+
+    @Test fun earlyMorningCanStillJumpToPrimetime() {
+        val now = ms("2026-12-27T07:15:00Z")
+        assertEquals(ms("2026-12-28T01:00:00Z"), guideDate(now, 0, 19, zone))
+        assertEquals(ms("2026-12-28T04:00:00Z"), guideDate(now, 0, 22, zone))
+    }
+
+    @Test fun boundsIncludeEntireSeventhDayAndClampKeyRepeats() {
+        val now = ms("2026-12-27T14:15:00Z")
+        assertEquals(ms("2026-12-20T06:00:00Z"), guideBound(0, now, zone))
+        assertEquals(ms("2027-01-04T05:30:00Z"), guideBound(now + 20 * 86400000L, now, zone))
+    }
+}

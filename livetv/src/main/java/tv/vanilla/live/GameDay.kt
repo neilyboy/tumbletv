@@ -74,10 +74,4 @@ internal fun localSports(channels: List<Channel>, guide: Map<String, List<Progra
         .sortedWith(compareBy<LocalEvent>({ maxOf(now, it.show.start) }, { it.channel.index }))
 }
 
-internal fun guideOffset(now: Long, hour: Int): Long {
-    val slot = 1_800_000L
-    val base = now - now % slot
-    val local = java.time.Instant.ofEpochMilli(now).atZone(java.time.ZoneId.systemDefault())
-    val target = local.toLocalDate().atTime(hour, 0).atZone(local.zone).toInstant().toEpochMilli()
-    return ((target - base) / slot * slot).coerceIn(-7 * 86_400_000L, 12 * 3_600_000L)
-}
+internal fun guideOffset(now: Long, hour: Int): Long = guideDate(now, 0, hour) - guideSlot(now)

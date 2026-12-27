@@ -194,7 +194,7 @@ private fun prefRows(a: MainActivity, section: PrefSection, l: Look, groups: Lis
                 if (armed.value == "reset") {
                     armed.value = null
                     a.setLook(l.copy(scale = 1f, text = 1f, rows = 1, guideHours = 3, rowDp = 0, channelColumn = 100,
-                        layout = "classic", background = "midnight", accent = "", scene = null, design = null))
+                        layout = "classic", background = "midnight", accent = "", scene = null, design = null, primeHour = 19))
                 } else armed.value = "reset"
             },
         )
@@ -205,6 +205,8 @@ private fun prefRows(a: MainActivity, section: PrefSection, l: Look, groups: Lis
                     Look.LAYOUTS.values.toList(), layouts.indexOf(l.layout).coerceAtLeast(0)) { i -> look { copy(layout = layouts[i]) } },
                 PrefScale("hours", "Time shown", "How many hours fit across the grid. Fewer hours give each show more room for its title.",
                     l.guideHours, 1, 6, 1, { if (it == 1) "1 hour" else "$it hours" }, { look { copy(guideHours = 3) } }) { v -> look { copy(guideHours = v) } },
+                PrefScale("prime", "Primetime", "The Tonight shortcut jumps to this hour in the TV’s local time. OK restores 7 PM.",
+                    l.primeHour, 16, 23, 1, { "${it - 12} PM" }, { look { copy(primeHour = 19) } }) { v -> look { copy(primeHour = v) } },
                 PrefScale("rowdp", "Row height", "Taller rows are easier to read. Shorter rows fit more channels on screen.",
                     l.guideRowDp(), 48, 104, 4, ::rowHeightLabel, { look { copy(rowDp = 0, rows = 1) } }) { v -> look { copy(rowDp = v) } },
                 PrefScale("chancol", "Channel column width", "Room for channel names and logos at the left of the grid.",
