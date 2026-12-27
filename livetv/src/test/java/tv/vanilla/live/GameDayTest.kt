@@ -4,6 +4,16 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GameDayTest {
+    @Test fun guideIncludesLocalBroadcastsAndDistinctRoutesWithoutExpiredOrRestrictedRows() {
+        val ch = Channel(1, "Local", "1", "station", "", "Local", "http://example.invalid/one")
+        val channels = listOf(ch, ch.copy(index = 2, group = "Sports"), ch.copy(index = 3, group = "Adult"),
+            ch.copy(index = 4, idleEventSlot = true))
+        val guide = mapOf("station" to listOf(Programme(0,10,"Football",""), Programme(10,50,"NHL Hockey",""),
+            Programme(51,60,"Local roundup",""), Programme(22_000_000,23_000_000,"Tennis","")))
+        val rows = localSports(channels,guide,listOf("sport"),10L)
+        assertEquals(listOf(1,2,2), rows.map { it.channel.index })
+        assertEquals("Local roundup", rows.last().show.title)
+    }
     @Test fun multiviewDoesNotHammerBusyRelays() {
         for (code in listOf(401,403,404,409,429,500,503)) assertNull(tileRetryDelay(code, 0))
         assertEquals(4000L, tileRetryDelay(null, 0))

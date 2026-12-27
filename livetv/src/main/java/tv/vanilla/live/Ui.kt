@@ -641,7 +641,9 @@ private fun SportsTab(a: MainActivity, c: LiveConfig?, accent: Color) {
                 BoardAction(option.label, lane == option, accent) { lane = option }
             }
         }
-        if (board.isEmpty()) {
+        if (lane == GameLane.Guide || (games.isEmpty() && lane == GameLane.All)) {
+            LocalSportsBoard(a, c, accent)
+        } else if (board.isEmpty()) {
             Column(Modifier.padding(48.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(when {
                     games.isEmpty() -> "No scheduled games. Browse the sports channels in Guide."
@@ -666,6 +668,64 @@ private fun SportsTab(a: MainActivity, c: LiveConfig?, accent: Color) {
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocalSportsBoard(a: MainActivity, c: LiveConfig?, accent: Color) {
+    val channels = a.shownChannels.value
+    val guide = a.epg.value
+    val keywords = c?.sportsGroupKeywords ?: listOf("sport")
+    var now by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) { while (true) { delay(60_000); now = System.currentTimeMillis() } }
+    val local by produceState<List<LocalEvent>?>(null, channels, guide, keywords, now) {
+        value = withContext(Dispatchers.Default) { localSports(channels, guide, keywords, now) }
+    }
+    val events = local.orEmpty()
+    var remindTick by remember { mutableIntStateOf(0) }
+    LazyColumn(contentPadding = PaddingValues(horizontal = 48.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(9.dp)) {
+        item {
+            Text(when {
+                local == null -> "Reading the saved guide…"
+                events.isEmpty() -> "No sports listings in the next six hours."
+                else -> "On TV   /   Next six hours     ·     OK to watch or set a reminder"
+            }, color = Palette.sub, fontSize = 15.sp, modifier = Modifier.padding(bottom = 6.dp))
+        }
+        if (events.isEmpty()) item {
+            BoardAction("Browse all channels", false, accent) { a.openTab.value = "Guide" }
+        }
+        items(events, key = { "${it.channel.index}:${it.show.start}:${it.show.title}" }) { event ->
+            val (ch, p) = event
+            val playing = p.start <= now
+            val reminded = remember(ch, p, remindTick) { !playing && a.hasShowReminder(ch, p) }
+            Surface(onClick = {
+                val instant = System.currentTimeMillis()
+                when {
+                    instant >= p.stop || ch !in a.shownChannels.value -> now = instant
+                    instant >= p.start -> a.play(ch)
+                    else -> { a.toggleShowReminder(ch, p); remindTick++ }
+                }
+            }, onLongClick = { if (ch in a.shownChannels.value) a.cellMenu.value = ch to p },
+                modifier = Modifier.fillMaxWidth().height(74.dp),
+                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
+                colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.text,
+                    contentColor = Palette.text, focusedContentColor = Palette.bg),
+                scale = ClickableSurfaceDefaults.scale(focusedScale = 1.018f)) {
+                Row(Modifier.fillMaxSize().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text(if (playing) "ON NOW" else fmtTime(p.start), fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold, modifier = Modifier.width(88.dp))
+                    AsyncImage(ch.logo, null, Modifier.size(38.dp), contentScale = ContentScale.Fit)
+                    Column(Modifier.weight(1f)) {
+                        Text(p.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(ch.name, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Text(if (playing) "${guideMinutesLeft(p, now)} min left" else if (reminded) "Reminder on" else "Remind me",
+                        fontSize = 14.sp)
                 }
             }
         }
@@ -1786,7 +1846,7 @@ private fun StreamPicker(a: MainActivity, g: Game, accent: Color) {
                     PickButton("Close", false, accent, Modifier.focusRequester(first)) { a.streamPickerGame.value = null }
                 }
                 else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 34.dp)) {
-                    items(matches!!.take(12), key = { it.channel.index }) { m ->
+                    items(matches!!, key = { it.channel.index }) { m ->
                         val nowNext = nowNext(guide[m.channel.tvgId])
                         Surface(
                             onClick = { a.streamPickerGame.value = null; a.play(m.channel) },

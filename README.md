@@ -12,6 +12,14 @@ Building the whole system? The [Home TV Ubuntu installer](https://github.com/nei
 
 Each app can run independently. Stable v0.2.4 uses the same signed APK as RC7. If you already have RC7, no reinstall is needed.
 
+## Game day preview (development branch, not 0.2.4)
+
+1. Open **Sports**. Choose Live, My teams, Close games, Upcoming, Reminders or Finals. My teams uses the configured team abbreviations. Close games includes live football within eight points, basketball within five and listed baseball, hockey or soccer leagues within one. Missing scores do not count as a tie.
+2. Choose **Hide scores** to hide results, winner shading and close-game filtering on the game board. It does not redact video, Home, guide titles or the fullscreen ticker. Select an upcoming game to toggle its reminder. Select a live game to compare possible feeds. A guide match is stronger evidence than a network name alone, not a playback guarantee.
+3. Choose **From Guide** for the next six hours of sports groups and recognized sports titles on other stations, including local broadcasts. This works from the loaded guide even without scoreboard events. It is not a complete sports classifier; the original Guide remains available. OK watches a current channel or toggles a future programme reminder. Hold OK for programme options. Programme reminders are separate from scoreboard game reminders.
+4. Choose **Multiview**, select two to four distinct channels, then start. Check your device and provider limits first. Four tiles are not a guarantee of four available connections. The selected tile has audio. Arrows change audio; OK opens fullscreen. A refused HTTP request stops that tile. Transient network errors get at most two player-level retry attempts per tile per session.
+5. In **Classic grid**, select Now or the evening shortcut when available. The A–Z control expands the letter filter in large groups. When previewing, the playing channel remains labeled beside the video while programme details follow the cursor. Browsing the grid does not tune a different channel.
+
 ## From Home to fullscreen
 
 In v0.2.4, a malformed managed transport may request a fresh ChanMesh join during an already-budgeted reconnect. This does not add a retry, change saved URLs or rewrite HLS and standalone sources. Compatible relays skip cached bytes for that response only. Older relays may ignore the hint.

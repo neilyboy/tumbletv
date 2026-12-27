@@ -9,7 +9,7 @@ internal fun tileRetryDelay(status: Int?, used: Int): Long? {
 }
 
 internal enum class GameLane(val label: String) {
-    All("All games"), Live("Live"), Teams("My teams"), Close("Close games"),
+    All("All games"), Live("Live"), Guide("From Guide"), Teams("My teams"), Close("Close games"),
     Upcoming("Upcoming"), Alerts("Reminders"), Finals("Finals")
 }
 
@@ -32,6 +32,7 @@ internal fun gameBoard(games: List<Game>, order: List<String>, favorites: Set<St
         when (lane) {
             GameLane.All -> true
             GameLane.Live -> it.state == "in"
+            GameLane.Guide -> false
             GameLane.Teams -> isFavGame(it, favorites)
             GameLane.Close -> closeGame(it)
             GameLane.Upcoming -> it.state == "pre"
@@ -49,6 +50,28 @@ internal fun gameBoard(games: List<Game>, order: List<String>, favorites: Set<St
             { !isFavGame(it, favorites) }, { it.start }, { it.id }
         ))
     }
+}
+
+internal data class LocalEvent(val channel: Channel, val show: Programme)
+
+private val sportsTitle = Regex("""\b(NFL|NBA|WNBA|NHL|MLB|NCAA|UFC|MLS|PGA|NASCAR|football|basketball|baseball|soccer|tennis|hockey|golf|boxing|wrestling|rugby|cricket|volleyball|motorsport|formula 1|premier league|champions league)\b""", RegexOption.IGNORE_CASE)
+
+internal fun localSports(channels: List<Channel>, guide: Map<String, List<Programme>>,
+                         keywords: List<String>, now: Long): List<LocalEvent> {
+    val until = now + 6 * 3_600_000L
+    val result = mutableListOf<LocalEvent>()
+    val words = keywords.filter { it.isNotBlank() }
+    for (ch in channels) {
+        if (ch.idleEventSlot || isAdultGroup(ch.group) || ch.tvgId.isBlank()) continue
+        val schedule = guide[ch.tvgId] ?: continue
+        val sport = words.any { ch.group.contains(it, true) }
+        for (p in schedule) {
+            if (p.stop <= now || p.start >= until || p.stop <= p.start || p.title.isBlank()) continue
+            if (sport || sportsTitle.containsMatchIn(p.title)) result += LocalEvent(ch, p)
+        }
+    }
+    return result.distinctBy { Triple(it.channel.index, it.show.start, it.show.title) }
+        .sortedWith(compareBy<LocalEvent>({ maxOf(now, it.show.start) }, { it.channel.index }))
 }
 
 internal fun guideOffset(now: Long, hour: Int): Long {
