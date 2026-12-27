@@ -546,15 +546,22 @@ fun findChannelsForGame(game: Game, channels: List<Channel>, epg: Map<String, Li
         if (awayHit && homeHit) return false
         return versus.containsMatchIn(p.title) || atMatch.containsMatchIn(p.title) || " @ " in p.title
     }
-    val eligible = BooleanArray(channels.size) { !channels[it].idleEventSlot && !replay[it] && !guideConflict(channels[it]) }
+    // Only fallback candidates need a conflict check. Avoid normalizing every unrelated
+    // programme description, and share each verdict across network aliases.
+    val verdict = ByteArray(channels.size)
+    fun eligible(i: Int): Boolean {
+        if (verdict[i].toInt() == 0) {
+            verdict[i] = if (!channels[i].idleEventSlot && !replay[i] && !guideConflict(channels[i])) 1 else -1
+        }
+        return verdict[i].toInt() == 1
+    }
     // Streaming-only networks ("ESPN+", "Peacock") would otherwise match the linear channel of a similar name.
     val linear = game.networks.filter { !it.trim().endsWith("+") }.flatMap { listOf(it) + (aliases[it] ?: emptyList()) }.map(::norm).toSet()
     val out = LinkedHashMap<Int, GameStreamCandidate>()
-    val foreign = BooleanArray(channels.size) { otherLanguageFeed(channels[it]) }
     fun add(i: Int, base: Int, why: String) {
         val ch = channels[i]
         // A broadcast in another language is still the right game, but it should not be the first one opened.
-        val other = foreign[i] && base < 140
+        val other = base < 140 && otherLanguageFeed(ch)
         val score = if (other) base - 12 else base
         val prev = out[ch.index]
         if (prev == null || score > prev.score)
@@ -564,16 +571,16 @@ fun findChannelsForGame(game: Game, channels: List<Channel>, epg: Map<String, Li
     channels.indices.forEach { if (current[it] > now) add(it, 130, "guide matchup") }
     if (game.state != "post") {
         channels.indices.forEach {
-            if (eligible[it] && named[it]) add(it, 110, "event name")
+            if (named[it] && eligible(it)) add(it, 110, "event name")
             if (upcoming[it]) add(it, 105, "starts soon")
-            if (eligible[it] && names[it] in linear) add(it, 100, "network")
+            if (names[it] in linear && eligible(it)) add(it, 100, "network")
         }
         val junk = Regex("""\b(4k|uhd|backup)\b""", RegexOption.IGNORE_CASE)
         for (net in game.networks) {
             for (n in (listOf(net) + (aliases[net] ?: emptyList())).map(::norm)) {
-                channels.indices.forEach { if (eligible[it] && names[it] == n) add(it, 80, "network alias") }
-                channels.indices.forEach { if (eligible[it] && tok(it, n) && !junk.containsMatchIn(channels[it].name)) add(it, 70, "network match") }
-                channels.indices.forEach { if (eligible[it] && tok(it, n)) add(it, 50, "backup network") }
+                channels.indices.forEach { if (names[it] == n && eligible(it)) add(it, 80, "network alias") }
+                channels.indices.forEach { if (tok(it, n) && eligible(it) && !junk.containsMatchIn(channels[it].name)) add(it, 70, "network match") }
+                channels.indices.forEach { if (tok(it, n) && eligible(it)) add(it, 50, "backup network") }
             }
         }
     }

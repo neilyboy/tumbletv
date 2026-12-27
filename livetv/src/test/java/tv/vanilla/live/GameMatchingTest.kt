@@ -5,6 +5,25 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GameMatchingTest {
+    @Test fun largeLineupKeepsGuideConflictsOutOfNetworkFallbacks() {
+        val lineup = (1..4000).map { ch(it, "Regional Cinema $it") } +
+            listOf(ch(4001, "ESPN"), ch(4002, "ESPN 2"), ch(4003, "ESPN News"), ch(4004, "ESPN Backup"))
+        val rows = lineup.associate { channel ->
+            val title = when (channel.index) {
+                4001 -> "Alpha at Beta"
+                4002, 4004 -> "Gamma vs Delta"
+                else -> "Evening magazine"
+            }
+            channel.tvgId to listOf(Programme(now - 1000, now + 60_000, title, "Local news and features. ".repeat(12)))
+        }
+        repeat(4) {
+            val start = System.nanoTime()
+            val results = findChannelsForGame(game, lineup, rows, emptyMap())
+            println("Synthetic guide scan ms: " + (System.nanoTime() - start) / 1_000_000)
+            assertEquals(listOf(4001, 4003), results.map { it.channel.index })
+            assertEquals(listOf(4001), results.filter { it.confirmedUntil > now }.map { it.channel.index })
+        }
+    }
     private val now = System.currentTimeMillis()
     private fun team(abbr: String, short: String, name: String) = Team(abbr, name, short, "", "", "0")
     private val game = Game(
