@@ -491,8 +491,11 @@ internal fun otherLanguageFeed(ch: Channel): Boolean =
         languageWord.containsMatchIn(ch.name) || languageWord.containsMatchIn(ch.group)
 
 /** Heavy on big lineups (tens of thousands of channels): call off the main thread. */
-fun findChannelsForGame(game: Game, channels: List<Channel>, epg: Map<String, List<Programme>>, aliases: Map<String, List<String>>): List<GameStreamCandidate> {
-    val now = System.currentTimeMillis()
+fun findChannelsForGame(game: Game, channels: List<Channel>, epg: Map<String, List<Programme>>, aliases: Map<String, List<String>>) =
+    scanGame(game, channels, epg, aliases, System.currentTimeMillis()).rows
+
+internal fun scanGame(game: Game, channels: List<Channel>, epg: Map<String, List<Programme>>, aliases: Map<String, List<String>>, now: Long): GameScan {
+    var until = now + 60_000L
     val names = normalizedNames(channels)
     val teamsA = listOf(game.away.shortName, game.away.name).map(::norm).filter { it.isNotBlank() }
     val teamsH = listOf(game.home.shortName, game.home.name).map(::norm).filter { it.isNotBlank() }
@@ -523,6 +526,10 @@ fun findChannelsForGame(game: Game, channels: List<Channel>, epg: Map<String, Li
         var activeRows = 0
         named[i] = matchup(ch.name) && !nonLiveGame.containsMatchIn(ch.name)
         for (pr in epg[ch.tvgId].orEmpty()) {
+            // Even an unrelated listing can introduce a conflicting overlap or enter the upcoming window.
+            if (pr.start > now) until = minOf(until, pr.start)
+            if (pr.start > now + 1_800_000L) until = minOf(until, pr.start - 1_800_000L)
+            if (pr.stop > now) until = minOf(until, pr.stop)
             if (pr.stop <= now || pr.start > now + 30 * 60_000 || pr.stop <= pr.start) continue
             if (pr.start <= now) activeRows++
             if (game.state == "in" && nonLiveGame.containsMatchIn(pr.title)) {
@@ -584,7 +591,7 @@ fun findChannelsForGame(game: Game, channels: List<Channel>, epg: Map<String, Li
             }
         }
     }
-    return out.values.sortedByDescending { it.score }
+    return GameScan(out.values.sortedByDescending { it.score }, now, until)
 }
 
 fun findChannelForGame(game: Game, channels: List<Channel>, epg: Map<String, List<Programme>>, aliases: Map<String, List<String>>): Channel? =

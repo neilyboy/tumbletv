@@ -4,6 +4,31 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GuideNavigationTest {
+    @Test fun backAcceptsMarkedAndTimedHoldsButNotOrphanedOrCancelledReleases() {
+        val key = PreviewBack()
+        key.down(1, 0, false)
+        key.down(1, 1, true)
+        assertEquals(true, key.release(1, 30, 500, false))
+        assertNull(key.release(1, 40, 500, false))
+        key.down(50, 0, false)
+        assertEquals(false, key.release(50, 549, 500, false))
+        key.down(600, 0, false)
+        assertEquals(true, key.release(600, 1100, 500, false))
+        key.down(1200, 0, false)
+        assertNull(key.release(1200, 1800, 500, true))
+        key.down(2000, 1, true)
+        assertNull(key.release(2000, 2800, 500, false))
+        assertFalse(key.active)
+    }
+    @Test fun nextTimingIncludesGapsAndNeverCountsDownFromAnArchivedSelection() {
+        val live = Programme(0, 120000, "Live", "")
+        val next = Programme(180000, 240000, "Next", "")
+        assertEquals("in 2 min", nextCountdown(live, next, 60000))
+        assertEquals("in 1 min", nextCountdown(live, next.copy(start = 120000), 119999))
+        assertNull(nextCountdown(live, next, 120000))
+        assertNull(nextCountdown(live, next.copy(start = 100000), 50000))
+        assertNull(nextCountdown(null, next, 50000))
+    }
     @Test fun singlePendingRecoveryWithBoundedBackoff() {
         val budget = LiveRetryBudget()
         for (delay in listOf(1000L, 2000L, 4000L)) {

@@ -51,7 +51,7 @@ import java.time.format.DateTimeFormatter
 
 class MainActivity : ComponentActivity() {
     internal val livePlayback = LivePlayback(this)
-    private var previewBackDown = false
+    private val previewBack = PreviewBack()
     private val multiviewResult = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK) {
             val url = result.data?.getStringExtra("url")
@@ -65,6 +65,7 @@ class MainActivity : ComponentActivity() {
         channels.value.filter { (showAdult || !isAdultGroup(it.group)) && (look.value.emptySlots || !isEmptySlot(it.name)) }
     }
     val epg = mutableStateOf<Map<String, List<Programme>>>(emptyMap())
+    internal val gameScans = GameScans()
     val games = mutableStateOf<List<Game>>(emptyList())
     val favorites = mutableStateOf<Set<String>>(emptySet())
     val status = mutableStateOf("Loading…")
@@ -191,17 +192,16 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (adultPinAction.value != null) return super.dispatchKeyEvent(event)
-        if (k == KeyEvent.KEYCODE_BACK && (previewBackDown || (
+        if (k == KeyEvent.KEYCODE_BACK && (previewBack.active || (
                 livePlayback.presentation.mode == LivePresentation.Mode.Preview &&
                     pinFor.value == null && !showPicker.value && !mvPicker.value && sourceChannel.value == null && streamPickerGame.value == null && cellMenu.value == null
                 ))) {
-            if (event.action == KeyEvent.ACTION_DOWN) previewBackDown = true
+            if (event.action == KeyEvent.ACTION_DOWN) previewBack.down(event.downTime, event.repeatCount, event.isLongPress)
             if (event.action == KeyEvent.ACTION_UP) {
-                previewBackDown = false
-                if (!event.isCanceled) {
-                    if (event.eventTime - event.downTime >= android.view.ViewConfiguration.getLongPressTimeout()) {
-                        livePlayback.presentation.showFullscreen()
-                    } else onBackPressedDispatcher.onBackPressed()
+                when (previewBack.release(event.downTime, event.eventTime, android.view.ViewConfiguration.getLongPressTimeout(), event.isCanceled)) {
+                    true -> livePlayback.presentation.showFullscreen()
+                    false -> onBackPressedDispatcher.onBackPressed()
+                    null -> Unit
                 }
             }
             return true
@@ -310,7 +310,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        previewBackDown = false
+        previewBack.reset()
         livePlayback.onStop()
         writeGlance()
     }
@@ -726,8 +726,9 @@ class MainActivity : ComponentActivity() {
 
     /** Guide-confirmed broadcasts in the order they should be tried: the relay says which is readiest. */
     private suspend fun confirmedGameOrder(g: Game): List<GameStreamCandidate> {
+        val candidates = gameStreamCandidates(g)
         val now = System.currentTimeMillis()
-        val confirmed = gameStreamCandidates(g).filter { it.confirmedUntil > now }
+        val confirmed = candidates.filter { it.confirmedUntil > now }
         return if (confirmed.size > 1) orderByReadiness(confirmed, gameReadiness(confirmed)) else confirmed
     }
 

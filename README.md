@@ -2,6 +2,10 @@
 
 On Game Day, **5 EPG** means five distinct feeds have a current guide match for that game. Hold OK on a live card to compare guide-checked feeds with other options. The count excludes feeds you reported and does not guarantee playback.
 
+The stream picker can reuse a recent card scan on the same visible lineup, guide and network aliases. Results expire at the next listing boundary, when a show enters the 30-minute lookahead, or after one minute, whichever comes first. Reports are applied separately so you can still restore a feed. Automatic tuning checks the guide independently.
+
+In **Classic grid**, a thin rail along the bottom of each live programme shows how much of the full show has elapsed, even when the grid shows only part of it. Very narrow cells omit the rail. Focus a live programme to see when the next listing starts, including any gap in the schedule. The countdown appears within 99 minutes.
+
 ![TumbleTV: Watch on the TV](docs/assets/suite.svg)
 
 [Gander](https://github.com/neilyboy/gander/tree/feat/unified-fleet)  /  [ChanMesh](https://github.com/neilyboy/chanmesh/tree/feat/operations-console)  /  **TumbleTV**

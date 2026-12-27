@@ -5,6 +5,36 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GameMatchingTest {
+    @Test fun pickerReusesScoreTicksButNotClockChangesOrDifferentInputs() {
+        val scans = GameScans()
+        val channels = listOf(ch(1, "ESPN"))
+        val epg = guide("Alpha at Beta")
+        val aliases = emptyMap<String, List<String>>()
+        val first = scans.results(game, channels, epg, aliases, now)
+        assertTrue(first === scans.results(game.copy(detail = "Q3", home = game.home.copy(score = "7")), channels, epg, aliases, now + 1))
+        assertTrue(first !== scans.results(game.copy(state = "post"), channels, epg, aliases, now + 1))
+        assertTrue(first !== scans.results(game, channels, epg, aliases, now - 1))
+        assertTrue(first !== scans.results(game, channels, epg, aliases, now + 60_000))
+        assertTrue(scans.results(game, emptyList(), epg, aliases, now).rows.isEmpty())
+        val warm = scans.results(game, channels, epg, aliases, now)
+        assertTrue(warm !== scans.results(game, channels, epg, mapOf("ESPN" to listOf("Sports")), now))
+        scans.results(game, channels, epg, aliases, now)
+        assertTrue(scans.results(game, channels, guide("Gamma vs Delta"), aliases, now).rows.isEmpty())
+    }
+
+    @Test fun pickerExpiresAtOverlapsAndUpcomingWindowEvenBeforeOneMinute() {
+        val scans = GameScans()
+        val channels = listOf(ch(1, "ESPN"))
+        val current = Programme(now - 1, now + 30000, "Alpha at Beta", "")
+        val conflict = Programme(now + 3000, now + 4000, "Gamma vs Delta", "")
+        val epg = mapOf("id1" to listOf(current, conflict))
+        fun at(ms: Long) = scans.results(game, channels, epg, emptyMap(), now + ms)
+        assertEquals(now + 3000, at(0).until)
+        assertTrue(at(3000).rows.none { it.confirmedUntil > now + 3000 })
+        assertEquals(now + 30000, at(4000).until)
+        val soon = current.copy(start = now + 1800500, stop = now + 3600000)
+        assertEquals(now + 500, scans.results(game, channels, mapOf("id1" to listOf(soon)), emptyMap(), now).until)
+    }
     @Test fun largeLineupKeepsGuideConflictsOutOfNetworkFallbacks() {
         val lineup = (1..4000).map { ch(it, "Regional Cinema $it") } +
             listOf(ch(4001, "ESPN"), ch(4002, "ESPN 2"), ch(4003, "ESPN News"), ch(4004, "ESPN Backup"))

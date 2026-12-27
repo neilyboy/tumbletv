@@ -470,9 +470,8 @@ private fun GameShelf(title: String, list: List<Game>, favs: Set<String>, accent
                     value = emptyList()
                     if (!channels.isNullOrEmpty() && epg != null && g.state != "post") {
                         delay(160)
-                        value = withContext(Dispatchers.Default) {
-                            findChannelsForGame(g, if (reported.isEmpty()) channels else channels.filter { it.tileKey() !in reported }, epg, aliases)
-                        }
+                        val scan = withContext(Dispatchers.Default) { a!!.gameScans.results(g, channels, epg, aliases) }
+                        value = splitWrongFeeds(scan.rows, reported).first
                     }
                 }
                 val match = found.firstOrNull()
@@ -1121,7 +1120,8 @@ private fun GuideDetails(ch: Channel?, p: Programme?, schedule: List<Programme>,
             Spacer(Modifier.width(20.dp))
             Box(Modifier.width(2.dp).height(48.dp).background(accent.copy(alpha = .75f)))
             Column(Modifier.fillMaxWidth(.28f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("UP NEXT   ${fmtTime(next.start)}", fontSize = 12.sp, color = Palette.sub, fontWeight = FontWeight.Bold, maxLines = 1)
+                val countdown = nextCountdown(p, next, now)
+                Text("UP NEXT   ${fmtTime(next.start)}" + (countdown?.let { "   ·   $it" } ?: ""), fontSize = 12.sp, color = Palette.sub, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(if (next.title == p?.title) "Same series" else next.title, color = Palette.text, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
@@ -1194,7 +1194,7 @@ private fun GuideRow(
                     p.title, fmtTime(p.start), dpPerMs * (e - s).toFloat() - 4.dp, p.start <= now && p.stop > now, accent,
                     { if (Catchup.hasPast(ch, p, System.currentTimeMillis())) a.playCatchup(ch, p) else a.preview(ch) }, { a.cellMenu.value = ch to p },
                     (if (p === target) nowMod else Modifier).then(verticalCell(p === anchorTarget)).then(edge(vi == 0, vi == visible.lastIndex)),
-                    archived = archived,
+                    archived = archived, elapsed = guideFraction(p, now),
                 ) { onFocus(ch to p) }
                 Spacer(Modifier.width(4.dp))
                 cursor = e
@@ -1204,7 +1204,7 @@ private fun GuideRow(
 }
 
 @Composable
-private fun GuideCell(title: String, sub: String, width: Dp, airing: Boolean, accent: Color, onClick: () -> Unit, onLong: () -> Unit, modifier: Modifier = Modifier, archived: Boolean = false, onFocus: () -> Unit) {
+private fun GuideCell(title: String, sub: String, width: Dp, airing: Boolean, accent: Color, onClick: () -> Unit, onLong: () -> Unit, modifier: Modifier = Modifier, archived: Boolean = false, elapsed: Float? = null, onFocus: () -> Unit) {
     Surface(
         onClick = onClick,
         onLongClick = onLong,
@@ -1217,8 +1217,14 @@ private fun GuideCell(title: String, sub: String, width: Dp, airing: Boolean, ac
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
     ) {
-        Row(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize()) {
             if (airing) Box(Modifier.width(3.dp).fillMaxHeight().background(accent))
+            if (elapsed != null && width >= 64.dp) {
+                val ink = LocalContentColor.current
+                Box(Modifier.align(Alignment.BottomStart).padding(horizontal = 10.dp).fillMaxWidth().height(3.dp).background(ink.copy(alpha = .15f))) {
+                    Box(Modifier.fillMaxHeight().fillMaxWidth(elapsed).background(ink.copy(alpha = .8f)))
+                }
+            }
             Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
                 Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val secondary = LocalContentColor.current.copy(alpha = 0.65f)
@@ -1852,14 +1858,27 @@ private fun MultiviewCard(n: Int, accent: Color, onClick: () -> Unit) {
 @Composable
 private fun StreamPicker(a: MainActivity, g: Game, accent: Color) {
     val reported = a.reportedFeeds(g)
-    val matches by produceState<List<GameStreamCandidate>?>(null, gameKey(g), a.shownChannels.value, a.epg.value, a.config.value?.networkAliases, reported) {
-        // Feeds a viewer reported stay listed, last, so nothing becomes unreachable.
-        value = splitWrongFeeds(a.gameStreamCandidates(g, reported = true), reported).let { it.first + it.second }
-    }
+    val channels = a.shownChannels.value
     val guide = a.epg.value
+    val aliases = a.config.value?.networkAliases.orEmpty()
+    val matches by produceState<List<GameStreamCandidate>?>(null, g, channels, guide, aliases, reported) {
+        value = null
+        while (true) {
+            val scan = withContext(Dispatchers.Default) { a.gameScans.results(g, channels, guide, aliases) }
+            val now = System.currentTimeMillis()
+            if (now < scan.at || now >= scan.until) {
+                value = null
+                delay(100)
+                continue
+            }
+            // A report changes presentation, never the shared scan.
+            value = splitWrongFeeds(scan.rows, reported).let { it.first + it.second }
+            delay(scan.until - now)
+        }
+    }
     val first = remember { FocusRequester() }
     BackHandler { a.streamPickerGame.value = null }
-    LaunchedEffect(matches) { if (matches != null) { delay(100); runCatching { first.requestFocus() } } }
+    LaunchedEffect(matches?.isEmpty()) { if (matches != null) { delay(100); runCatching { first.requestFocus() } } }
     // The picker often opens during a held OK press; ignore that key's release until a fresh press begins.
     var freshPress by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxSize().background(Palette.bg.copy(alpha = 0.97f)).onPreviewKeyEvent { ev ->
