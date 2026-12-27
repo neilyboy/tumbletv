@@ -130,7 +130,7 @@ For ChanMesh, use the TV's device login—not the ChanMesh admin login. TumbleTV
 
 ### Classic Guide controls
 
-The top row controls the timeline. Now follows live TV, Tonight jumps to the local primetime hour (Settings → Guide → Primetime, default 7 PM), and Tomorrow shows the same half-hour slot on the following day relative to now. Jump to… opens a date and time selector: Up/Down switches fields, Left/Right adjusts by a day or 30 minutes, OK applies, and Back cancels. Browse up to seven calendar days either way; actual listings and replay depend on the source. The A–Z filter for large groups and Multiview also live here.
+The top row controls the timeline. Now follows live TV, Tonight jumps to the local primetime hour (Settings → Guide → Primetime, default 7 PM), and Tomorrow shows the same half-hour slot on the following day relative to now. Jump to… opens a date and time selector: Up/Down switches fields, Left/Right adjusts by a day or 30 minutes, OK applies, and Back cancels. Browse from seven days ago through tomorrow; actual listings and replay depend on the source. The A–Z filter for large groups and Multiview also live here.
 
 Press Down to reach channel categories, then Down again for the grid or applicable filters. Changing categories keeps the chosen time. OK on a future programme opens options such as reminders instead of tuning the current live broadcast.
 

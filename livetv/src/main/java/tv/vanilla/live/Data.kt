@@ -298,8 +298,11 @@ private fun parseXmltvTime(s: String): Long = runCatching {
     ZonedDateTime.parse(norm, xmltvFmt).toInstant().toEpochMilli()
 }.getOrDefault(0L)
 
-/** Streams XMLTV, keeping only programmes overlapping [now - 1h, now + windowHours] for known channel ids. */
-fun parseEpg(input: InputStream, wanted: Set<String>, windowHours: Int = 12, historyHours: Int = 1): Map<String, List<Programme>> =
+// Covers the end of tomorrow even with a two-hour-old cache and a fall-back clock change.
+internal const val GUIDE_AHEAD_HOURS = 54
+
+/** Stream the existing XMLTV response once. Moving the guide never requests another feed. */
+fun parseEpg(input: InputStream, wanted: Set<String>, windowHours: Int = GUIDE_AHEAD_HOURS, historyHours: Int = 1): Map<String, List<Programme>> =
     parseEpg(Xml.newPullParser(), input, wanted, System.currentTimeMillis(), windowHours, historyHours)
 
 internal fun parseEpg(p: XmlPullParser, input: InputStream, wanted: Set<String>, now: Long, windowHours: Int, historyHours: Int = 1): Map<String, List<Programme>> {
@@ -824,7 +827,7 @@ object Repo {
     private fun saveEpg(ctx: Context, key: String, m: Map<String, List<Programme>>) {
         val tmp = File(cacheDir(ctx), "epg.tsv.tmp")
         tmp.bufferedWriter().use { w ->
-            w.append("#key\t").append(key).append('\n')
+            w.append("#guide54\t").append(key).append('\n')
             m.forEach { (id, list) ->
                 list.forEach { p ->
                     w.append(clean(id)).append('\t').append(p.start.toString()).append('\t').append(p.stop.toString())
@@ -844,16 +847,20 @@ object Repo {
             val m = HashMap<String, ArrayList<Programme>>()
             f.bufferedReader().useLines { lines ->
                 val it = lines.iterator()
-                if (!it.hasNext() || it.next() != "#key\t$key") return@runCatching
+                if (!it.hasNext()) return@runCatching
+                val header = it.next()
+                if (header != "#guide54\t$key" && header != "#key\t$key") return@runCatching
+                // Show a legacy cache immediately but let normal startup replace its short window.
+                val currentWindow = header == "#guide54\t$key"
                 it.forEach { l ->
                     val p = l.split('\t', limit = 5)
                     val stop = p.getOrNull(2)?.toLongOrNull() ?: return@forEach
                     if (p.size < 5 || stop < now - 7 * 86_400_000L) return@forEach
                     m.getOrPut(p[0]) { ArrayList() } += Programme(p[1].toLongOrNull() ?: return@forEach, stop, p[3], p[4])
                 }
+                epg = m
+                loadedGuide = currentWindow
             }
-            epg = m
-            loadedGuide = true
         }
     }
 

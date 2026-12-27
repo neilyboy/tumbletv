@@ -13,4 +13,4 @@ internal fun guideDate(ms: Long, days: Int, hour: Int? = null, zone: ZoneId = Zo
 }
 
 internal fun guideBound(target: Long, now: Long, zone: ZoneId = ZoneId.systemDefault()): Long =
-    guideSlot(target).coerceIn(guideDate(now, -7, 0, zone), guideDate(now, 8, 0, zone) - GUIDE_STEP)
+    guideSlot(target).coerceIn(guideDate(now, -7, 0, zone), guideDate(now, 2, 0, zone) - GUIDE_STEP)

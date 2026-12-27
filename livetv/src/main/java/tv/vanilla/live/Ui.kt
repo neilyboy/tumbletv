@@ -1198,7 +1198,13 @@ private fun GuideDetails(ch: Channel?, p: Programme?, schedule: List<Programme>,
             }, ch?.name, p?.let { "${fmtTime(it.start)} – ${fmtTime(it.stop)}" }, left?.let { "$it min left" }).joinToString("   ·   "),
                 color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(p?.title ?: ch?.name ?: "No channels in this filter", color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 28.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(p?.desc?.takeIf { it.isNotBlank() && it.trim() != p.title.trim() } ?: if (ch == null) "Choose a different group or filter." else "OK to preview   ·   Hold OK for options",
+            Text(p?.desc?.takeIf { it.isNotBlank() && it.trim() != p.title.trim() } ?: when {
+                ch == null -> "Choose a different group or filter."
+                p == null -> "No schedule for this time   ·   Hold OK for channel options"
+                p.start > now -> "OK for reminders and recording options"
+                p.stop <= now -> "OK for replay or channel options"
+                else -> "OK to preview   ·   Hold OK for options"
+            },
                 color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             guideFraction(p, now)?.let { fraction ->
                 Box(Modifier.fillMaxWidth().height(3.dp).background(Palette.sub.copy(alpha = .22f))) {
