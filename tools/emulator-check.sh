@@ -53,12 +53,21 @@ if [[ ${1:-} == published ]]; then
   package=tv.vanilla.live
   (cd signed && sha256sum -c ../tools/published.sha256)
   signer=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -1)
-  test -z "$(adb shell pm path "$package")"
+  test -x "$signer" || { echo 'Missing Android signature verifier'; exit 1; }
+  installed=$(adb shell pm list packages | tr -d '\r')
+  if grep -Fxq "package:$package" <<<"$installed"; then
+    echo 'Published package already exists on the disposable emulator'
+    exit 1
+  fi
   for n in 5 6 7; do
     apk="signed/TumbleTV-v0.2.4-rc.$n.apk"
-    test "$(apkanalyzer manifest application-id "$apk")" = "$package"
-    "$signer" verify --print-certs "$apk" | grep -Fx 'Signer #1 certificate SHA-256 digest: b6a3ec826bbcd24aca014a4ddbe3bb700ed4a88a8ebcda0f77070121e0b4d8cf'
-    test "$(adb shell getprop ro.serialno | tr -d '\r')" = "$LAB_EXPECTED_SERIAL"
+    echo "RC$n: checking application ID and signer"
+    test "$(apkanalyzer manifest application-id "$apk")" = "$package" || { echo 'Unexpected application ID'; exit 1; }
+    certs=$("$signer" verify --print-certs "$apk")
+    digest=$(awk '/certificate SHA-256 digest:/ {print $NF}' <<<"$certs")
+    test "$digest" = b6a3ec826bbcd24aca014a4ddbe3bb700ed4a88a8ebcda0f77070121e0b4d8cf || { echo 'Unexpected signing identity'; exit 1; }
+    test "$(adb shell getprop ro.serialno | tr -d '\r')" = "$LAB_EXPECTED_SERIAL" || { echo 'Emulator changed'; exit 1; }
+    echo "RC$n: installing and checking version and UID"
     adb install -r "$apk"
     version=$(apkanalyzer manifest version-code "$apk")
     adb shell dumpsys package "$package" | grep -F "versionCode=$version "
