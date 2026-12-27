@@ -482,6 +482,14 @@ internal fun gameAlternates(chosen: Channel, candidates: List<GameStreamCandidat
 private val nonLiveGame = Regex("""\b(replay|encore|highlights?|recap|preview|pre[- ]?game|post[- ]?game|condensed|classic|re-air|black[- ]?out|in[- ]game game ?day|studio show|documentary)\b""", RegexOption.IGNORE_CASE)
 private val matchSeparator = Regex("""\s(?:at|vs\.?|versus|@|v\.?)\s""", RegexOption.IGNORE_CASE)
 
+private val languagePrefix = Regex("""(?:^|[\s\[(|/-])(?:FRCAN|FR|ES|ESP|MX|LATAM|LAT|DE|IT|PT|BR|AR|NL|PL|TR|RU|GR|RO)\s*[:|\]]""")
+private val languageWord = Regex("""\b(?:espa[nñ]ol|spanish|french|fran[cç]ais|deportes|latino|latam|tudn|univision|telemundo|rds|tva sports)\b|\((?:ESP|SPA|ES|FR|FRE)\)""", RegexOption.IGNORE_CASE)
+
+/** Feeds labelled by the provider as another language. A naming hint only, so it reorders and never hides. */
+internal fun otherLanguageFeed(ch: Channel): Boolean =
+    languagePrefix.containsMatchIn(ch.name) || languagePrefix.containsMatchIn(ch.group) ||
+        languageWord.containsMatchIn(ch.name) || languageWord.containsMatchIn(ch.group)
+
 /** Heavy on big lineups (tens of thousands of channels): call off the main thread. */
 fun findChannelsForGame(game: Game, channels: List<Channel>, epg: Map<String, List<Programme>>, aliases: Map<String, List<String>>): List<GameStreamCandidate> {
     val now = System.currentTimeMillis()
@@ -542,10 +550,15 @@ fun findChannelsForGame(game: Game, channels: List<Channel>, epg: Map<String, Li
     // Streaming-only networks ("ESPN+", "Peacock") would otherwise match the linear channel of a similar name.
     val linear = game.networks.filter { !it.trim().endsWith("+") }.flatMap { listOf(it) + (aliases[it] ?: emptyList()) }.map(::norm).toSet()
     val out = LinkedHashMap<Int, GameStreamCandidate>()
-    fun add(i: Int, score: Int, reason: String) {
+    val foreign = BooleanArray(channels.size) { otherLanguageFeed(channels[it]) }
+    fun add(i: Int, base: Int, why: String) {
         val ch = channels[i]
+        // A broadcast in another language is still the right game, but it should not be the first one opened.
+        val other = foreign[i] && base < 140
+        val score = if (other) base - 12 else base
         val prev = out[ch.index]
-        if (prev == null || score > prev.score) out[ch.index] = GameStreamCandidate(ch, score, reason, current[i])
+        if (prev == null || score > prev.score)
+            out[ch.index] = GameStreamCandidate(ch, score, if (other) "$why · other language" else why, current[i])
     }
     channels.indices.forEach { if (current[it] > now && names[it] in linear) add(it, 140, "network + guide") }
     channels.indices.forEach { if (current[it] > now) add(it, 130, "guide matchup") }

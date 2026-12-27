@@ -158,4 +158,21 @@ class GameMatchingTest {
         val guide = mapOf(espn.tvgId to listOf(Programme(now - 1, now + 3_600_000, "Coverage begins at 7.", "")))
         assertEquals(listOf(1), findChannelsForGame(game, listOf(espn), guide, emptyMap()).map { it.channel.index })
     }
+
+    @Test fun otherLanguageBroadcastsStayListedButOpenLast() {
+        val channels = listOf(ch(1, "FRCAN: RDS 2"), ch(2, "Alpha vs. Beta (ESP)"), ch(3, "KXYZ Local 9"), ch(4, "ESPN Deportes"), ch(5, "US: ESPN"))
+        val row = listOf(Programme(now - 1, now + 3_600_000, "Alpha at Beta", ""))
+        val guide = mapOf("id1" to row, "id3" to row, "id4" to row)
+        val matches = findChannelsForGame(game, channels, guide, emptyMap())
+        // The English local feed with a guide match opens first; the French and Spanish ones remain as later choices.
+        assertEquals(3, matches.first().channel.index)
+        assertEquals("guide matchup", matches.first().reason)
+        assertEquals(listOf(1, 4), matches.filter { it.reason == "guide matchup · other language" }.map { it.channel.index })
+        assertTrue(matches.any { it.channel.index == 2 && it.reason.endsWith("other language") })
+        assertTrue(matches.all { it.channel.index != 3 || it.confirmedUntil > now })
+        for ((name, expected) in listOf("FRCAN: RDS 2" to true, "ES: DAZN 1" to true, "TUDN" to true, "Game (ESP)" to true,
+            "US: ESPN" to false, "CA: TSN 4" to false, "UK: Sky Sports" to false, "NFL NETWORK" to false, "DESTINATION AMERICA" to false,
+            "ITV 1" to false, "FRESNO KFSN" to false, "ESPN" to false, "ARIZONA SPORTS: KTAR" to false))
+            assertEquals(name, expected, otherLanguageFeed(ch(9, name)))
+    }
 }
