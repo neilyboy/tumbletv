@@ -455,24 +455,28 @@ private fun GameShelf(title: String, list: List<Game>, favs: Set<String>, accent
                 val channels = a?.shownChannels?.value
                 val epg = a?.epg?.value
                 val aliases = a?.config?.value?.networkAliases.orEmpty()
-                val match by produceState<GameStreamCandidate?>(null, gameKey(g), g.state, g.networks, channels, epg, aliases) {
-                    value = null
+                val reported = a?.reportedFeeds(g).orEmpty()
+                val found by produceState<List<GameStreamCandidate>>(emptyList(), gameKey(g), g.state, g.networks, channels, epg, aliases, reported) {
+                    value = emptyList()
                     if (!channels.isNullOrEmpty() && epg != null && g.state != "post") {
                         delay(160)
                         value = withContext(Dispatchers.Default) {
-                            findChannelsForGame(g, channels, epg, aliases).firstOrNull()
+                            findChannelsForGame(g, if (reported.isEmpty()) channels else channels.filter { it.tileKey() !in reported }, epg, aliases)
                         }
                     }
                 }
+                val match = found.firstOrNull()
+                // The card may only promise what a press would open: feeds the guide confirms right now.
+                val route = if (g.state == "in") gameRouteLabel(g.networks, found.filter { it.confirmedUntil > System.currentTimeMillis() }) else null
                 GameCard(g, favs, accent, Modifier, gameKey(g) in rem, { a?.toggleReminder(g) },
-                    match?.channel?.logo.orEmpty(), blind, board, match) { onPlay(g) }
+                    match?.channel?.logo.orEmpty(), blind, board, match, route) { onPlay(g) }
             }
         }
     }
 }
 
 @Composable
-private fun GameCard(g: Game, favs: Set<String>, accent: Color, modifier: Modifier, reminded: Boolean = false, onLong: (() -> Unit)? = null, logo: String = "", blind: Boolean = false, board: Boolean = false, match: GameStreamCandidate? = null, onClick: () -> Unit) {
+private fun GameCard(g: Game, favs: Set<String>, accent: Color, modifier: Modifier, reminded: Boolean = false, onLong: (() -> Unit)? = null, logo: String = "", blind: Boolean = false, board: Boolean = false, match: GameStreamCandidate? = null, confirmedRoute: String? = null, onClick: () -> Unit) {
     val awayC = parseColor(g.away.color, Palette.card)
     val homeC = parseColor(g.home.color, Palette.card)
     val showScore = !blind && g.state != "pre"
@@ -514,8 +518,8 @@ private fun GameCard(g: Game, favs: Set<String>, accent: Color, modifier: Modifi
                     AsyncImage(logo, null, Modifier.size(width = 28.dp, height = 16.dp), contentScale = ContentScale.Fit)
                     Spacer(Modifier.width(6.dp))
                 }
-                val route = if (board && g.state == "in" && match != null)
-                    (if ("guide" in match.reason) "EPG  /  " else "Possible  /  ") + match.channel.name
+                val route = confirmedRoute
+                    ?: if (board && g.state == "in" && match != null) "Possible  /  " + match.channel.name
                     else g.networks.joinToString(" · ").ifBlank { " " }
                 Text(route, color = Palette.text.copy(alpha = .86f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 if (reminded) Text("REMINDER ON", color = accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
@@ -1824,7 +1828,11 @@ private fun MultiviewCard(n: Int, accent: Color, onClick: () -> Unit) {
 
 @Composable
 private fun StreamPicker(a: MainActivity, g: Game, accent: Color) {
-    val matches by produceState<List<GameStreamCandidate>?>(null, g.id, a.channels.value, a.epg.value) { value = a.gameStreamCandidates(g) }
+    val reported = a.reportedFeeds(g)
+    val matches by produceState<List<GameStreamCandidate>?>(null, g.id, a.channels.value, a.epg.value, reported) {
+        // Feeds a viewer reported stay listed, last, so nothing becomes unreachable.
+        value = splitWrongFeeds(a.gameStreamCandidates(g, reported = true), reported).let { it.first + it.second }
+    }
     val guide = a.epg.value
     val first = remember { FocusRequester() }
     BackHandler { a.streamPickerGame.value = null }
@@ -1848,8 +1856,13 @@ private fun StreamPicker(a: MainActivity, g: Game, accent: Color) {
                 else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 34.dp)) {
                     items(matches!!, key = { it.channel.index }) { m ->
                         val nowNext = nowNext(guide[m.channel.tvgId])
+                        val wrong = m.channel.tileKey() in reported
                         Surface(
-                            onClick = { a.streamPickerGame.value = null; if (m.channel in a.shownChannels.value) a.play(m.channel, game = g) },
+                            onClick = {
+                                a.streamPickerGame.value = null
+                                if (wrong) a.restoreGameFeed(g, m.channel)
+                                if (m.channel in a.shownChannels.value) a.play(m.channel, game = g)
+                            },
                             modifier = Modifier.fillMaxWidth().height(76.dp).then(if (m == matches!!.first()) Modifier.focusRequester(first) else Modifier),
                             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
                             colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.text, contentColor = Palette.text, focusedContentColor = Palette.bg),
@@ -1862,7 +1875,7 @@ private fun StreamPicker(a: MainActivity, g: Game, accent: Color) {
                                     Text(m.channel.name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     Text(nowNext.first?.title ?: m.channel.group, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                                Text(m.reason.uppercase(), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(if (wrong) "REPORTED WRONG  ·  OK TO USE AGAIN" else m.reason.uppercase(), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }

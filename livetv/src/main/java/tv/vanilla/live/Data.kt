@@ -649,6 +649,10 @@ class Settings(context: Context) {
     var reminders: Set<String>
         get() = prefs.getStringSet("reminders", emptySet()) ?: emptySet()
         set(v) = prefs.edit().putStringSet("reminders", v).apply()
+    /** "Wrong game" reports, kept on this TV only: game, feed and expiry per line. */
+    var wrongFeeds: String
+        get() = prefs.getString("wrong_game_feeds", "").orEmpty()
+        set(v) = prefs.edit().putString("wrong_game_feeds", v).apply()
 
     var resumeLast: Boolean
         get() = prefs.getBoolean("resume_last", false)

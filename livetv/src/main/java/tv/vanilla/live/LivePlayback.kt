@@ -121,6 +121,9 @@ internal class LivePlayback(private val host: MainActivity) {
     private val cushion = LiveCushion()
     private var gameBackupJob: Job? = null
     private var gameBackups = ArrayDeque<GameStreamCandidate>()
+    /** The matchup this channel was opened for, so a viewer can say it is the wrong game. */
+    private val activeGame = mutableStateOf<Game?>(null)
+    private val holdOk = HoldOk()
     private var audioDecoder: String? = null
     private val playedOnce = mutableStateOf(false)
     private val recovery = Handler(Looper.getMainLooper())
@@ -398,7 +401,7 @@ internal class LivePlayback(private val host: MainActivity) {
         })
     }
 
-    fun play(ch: Channel, preview: Boolean, startAt: Long = 0L, sourceUrl: String? = null, game: Game? = null) {
+    fun play(ch: Channel, preview: Boolean, startAt: Long = 0L, sourceUrl: String? = null, game: Game? = null, gameOrder: List<GameStreamCandidate>? = null) {
         if (!allowed(ch)) return
         val target = Repo.channels.indexOfFirst { it.url == ch.url }
         if (target < 0) return
@@ -406,10 +409,11 @@ internal class LivePlayback(private val host: MainActivity) {
             tune(target, sourceUrl, startAt)
         } else overlayTick.intValue++
         if (game != null) {
+            activeGame.value = game
             gameBackupJob?.cancel()
             gameBackups.clear()
             gameBackupJob = lifecycleScope.launch {
-                val matches = host.gameStreamCandidates(game)
+                val matches = gameOrder ?: host.gameStreamCandidates(game)
                 if (liveUrl == ch.url && game.state == "in")
                     gameBackups = ArrayDeque(gameAlternates(ch, matches, System.currentTimeMillis()))
             }
@@ -431,6 +435,7 @@ internal class LivePlayback(private val host: MainActivity) {
         if (!gameFailover) {
             gameBackupJob?.cancel()
             gameBackups.clear()
+            activeGame.value = null
         }
         relistJob?.cancel()
         relistJob = null
@@ -493,7 +498,14 @@ internal class LivePlayback(private val host: MainActivity) {
         when (event.keyCode) {
             KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_CHANNEL_UP -> { tune(currentIndex() - 1); return true }
             KeyEvent.KEYCODE_DPAD_DOWN, KeyEvent.KEYCODE_CHANNEL_DOWN -> { tune(currentIndex() + 1); return true }
-            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_INFO -> { overlayTick.intValue++; return true }
+            KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                val held = holdOk.sample(event.downTime, event.eventTime, event.repeatCount, event.isLongPress)
+                val game = activeGame.value
+                val ch = channel
+                if (held && game != null && ch != null) host.reportWrongGame(game, ch) else overlayTick.intValue++
+                return true
+            }
+            KeyEvent.KEYCODE_INFO -> { overlayTick.intValue++; return true }
             KeyEvent.KEYCODE_DPAD_LEFT, KeyEvent.KEYCODE_GUIDE, KeyEvent.KEYCODE_MENU -> { showList.value = true; return true }
             KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent.KEYCODE_LAST_CHANNEL -> {
                 Repo.channels.indexOfFirst { it.url == previousUrl && allowed(it) }.takeIf { it >= 0 }?.let { tune(it) }
@@ -551,6 +563,8 @@ internal class LivePlayback(private val host: MainActivity) {
         previousUrl = null
         gameBackupJob?.cancel()
         gameBackups.clear()
+        activeGame.value = null
+        holdOk.reset()
         suspendPlayback()
     }
 
@@ -683,6 +697,9 @@ internal class LivePlayback(private val host: MainActivity) {
                 if (now.desc.isNotBlank()) Text(now.desc, color = Palette.sub, fontSize = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 900.dp))
             }
             if (next != null) Text("Next  ${t(next.start)}   ${next.title}", color = Palette.sub, fontSize = 16.sp, modifier = Modifier.padding(top = 6.dp))
+            val game = activeGame.value
+            if (game != null) Text("Opened for ${game.away.shortName.ifBlank { game.away.abbr }} at ${game.home.shortName.ifBlank { game.home.abbr }}  ·  hold OK if this is the wrong game",
+                color = Color.White, fontSize = 14.sp, modifier = Modifier.padding(top = 10.dp))
             Text("▲▼ channel   0–9 go to number   ◀ channel list   ▶ last channel   OK info   Back guide", color = Color(0x66FFFFFF), fontSize = 12.sp, modifier = Modifier.padding(top = 12.dp))
         }
     }

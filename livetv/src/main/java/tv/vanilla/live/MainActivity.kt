@@ -94,6 +94,40 @@ class MainActivity : ComponentActivity() {
     val sportsOrder = mutableIntStateOf(0)
     val kickoff = mutableStateOf<Pair<Game, Channel>?>(null)
     val streamPickerGame = mutableStateOf<Game?>(null)
+    internal val wrongFeeds = mutableStateOf<List<WrongFeed>>(emptyList())
+
+    private fun saveWrongFeeds(next: List<WrongFeed>) {
+        wrongFeeds.value = next
+        settings.wrongFeeds = encodeWrongFeeds(next)
+    }
+
+    /** The viewer says this feed is showing something else: keep it away from this matchup for a while and move on. */
+    fun reportWrongGame(g: Game, ch: Channel) {
+        saveWrongFeeds(markWrongFeed(wrongFeeds.value, gameKey(g), ch.tileKey(), System.currentTimeMillis()))
+        android.util.Log.i("TumbleHealth", "wrong_game")
+        lifecycleScope.launch {
+            val order = confirmedGameOrder(g).filter { it.channel.url != ch.url }
+            val next = order.firstOrNull()
+            if (next != null) {
+                Toast.makeText(this@MainActivity, "Thanks. Skipping ${ch.name} for this game and trying ${next.channel.name}", Toast.LENGTH_LONG).show()
+                play(next.channel, game = g, gameOrder = order)
+            } else {
+                Toast.makeText(this@MainActivity, "Thanks. ${ch.name} is skipped for this game. No other guide-checked feed right now", Toast.LENGTH_LONG).show()
+                streamPickerGame.value = g
+            }
+        }
+    }
+
+    fun restoreGameFeed(g: Game, ch: Channel) =
+        saveWrongFeeds(clearWrongFeed(wrongFeeds.value, gameKey(g), ch.tileKey(), System.currentTimeMillis()))
+
+    fun reportedFeeds(g: Game) = wrongFeedsFor(wrongFeeds.value, gameKey(g), System.currentTimeMillis())
+
+    /** Channels a game may be matched against: the visible lineup minus feeds reported wrong for it. */
+    fun gamePool(g: Game): List<Channel> {
+        val wrong = reportedFeeds(g)
+        return if (wrong.isEmpty()) shownChannels.value else shownChannels.value.filter { it.tileKey() !in wrong }
+    }
 
     fun toggleReminder(g: Game) {
         if (g.state != "pre") { streamPickerGame.value = g; return }
@@ -114,9 +148,9 @@ class MainActivity : ComponentActivity() {
         val c = config.value ?: return
         val due = dueKickoffs(games.value, c.favoriteTeams, reminders.value)
         if (due.isEmpty()) return
-        val pool = shownChannels.value
         lifecycleScope.launch {
             for (g in due) {
+                val pool = gamePool(g)
                 val ch = withContext(Dispatchers.Default) { findChannelForGame(g, pool, epg.value, c.networkAliases) } ?: continue
                 if (!lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) || kickoff.value != null) return@launch
                 if (!Repo.notified.add(gameKey(g)) || livePlayback.channel?.url == ch.url) continue
@@ -426,6 +460,7 @@ class MainActivity : ComponentActivity() {
         recordTo.value = settings.recordTo
         if (Recorder.scheduled(this).isNotEmpty()) RecordService.kick(this)
         reminders.value = settings.reminders
+        wrongFeeds.value = parseWrongFeeds(settings.wrongFeeds, System.currentTimeMillis())
         ticker.intValue = settings.ticker
         sportsOrder.intValue = settings.sportsOrder
         val fresh = applyIntent(intent)
@@ -570,7 +605,7 @@ class MainActivity : ComponentActivity() {
                 if (q.startsWith("game:")) {
                     val abbr = q.removePrefix("game:").uppercase()
                     games.value.firstOrNull { it.home.abbr == abbr || it.away.abbr == abbr }
-                        ?.let { findChannelForGame(it, shownChannels.value, epg.value, config.value?.networkAliases.orEmpty()) }
+                        ?.let { findChannelForGame(it, gamePool(it), epg.value, config.value?.networkAliases.orEmpty()) }
                 } else {
                     list.firstOrNull { it.name.equals(q, true) } ?: list.firstOrNull { it.name.contains(q, true) }
                 }
@@ -615,8 +650,8 @@ class MainActivity : ComponentActivity() {
         playVod(url, p.title, "${ch.name}  ·  ${fmtTime(p.start)}", ch.logo, "catchup:${ch.url}:${p.start}")
     }
 
-    fun play(ch: Channel, startAt: Long = 0L, sourceUrl: String? = null, game: Game? = null) {
-        livePlayback.play(ch, preview = false, startAt = startAt, sourceUrl = sourceUrl, game = game)
+    fun play(ch: Channel, startAt: Long = 0L, sourceUrl: String? = null, game: Game? = null, gameOrder: List<GameStreamCandidate>? = null) {
+        livePlayback.play(ch, preview = false, startAt = startAt, sourceUrl = sourceUrl, game = game, gameOrder = gameOrder)
     }
 
     fun preview(ch: Channel) {
@@ -669,28 +704,35 @@ class MainActivity : ComponentActivity() {
     suspend fun liveGameChannels(): List<Pair<Channel, String>> {
         val c = config.value ?: return emptyList()
         val live = games.value.filter { it.state == "in" }.sortedBy { if (isFavGame(it, c.favoriteTeams)) 0 else 1 }
-        val pool = shownChannels.value
+        val pools = live.associateWith(::gamePool)
         return withContext(Dispatchers.Default) {
             live.mapNotNull { g ->
-                findChannelForGame(g, pool, epg.value, c.networkAliases)
+                findChannelForGame(g, pools.getValue(g), epg.value, c.networkAliases)
                     ?.let { it to listOfNotNull("${g.away.abbr} @ ${g.home.abbr}", g.networks.firstOrNull()).joinToString(" · ") }
             }.distinctBy { it.first.index }
         }
     }
 
-    suspend fun gameStreamCandidates(g: Game): List<GameStreamCandidate> {
-        val pool = shownChannels.value
+    /** Every match for the stream list, including feeds a viewer reported; automatic picks use [confirmedGameOrder]. */
+    suspend fun gameStreamCandidates(g: Game, reported: Boolean = false): List<GameStreamCandidate> {
+        val pool = if (reported) shownChannels.value else gamePool(g)
         val guide = epg.value
         val aliases = config.value?.networkAliases.orEmpty()
         return withContext(Dispatchers.Default) { findChannelsForGame(g, pool, guide, aliases) }
     }
 
+    /** Guide-confirmed broadcasts in the order they should be tried: the relay says which is readiest. */
+    private suspend fun confirmedGameOrder(g: Game): List<GameStreamCandidate> {
+        val now = System.currentTimeMillis()
+        val confirmed = gameStreamCandidates(g).filter { it.confirmedUntil > now }
+        return if (confirmed.size > 1) orderByReadiness(confirmed, gameReadiness(confirmed)) else confirmed
+    }
+
     fun playGame(g: Game) {
         lifecycleScope.launch {
-            val best = gameStreamCandidates(g).firstOrNull()
-            if (best != null && best.confirmedUntil > System.currentTimeMillis() && best.channel in shownChannels.value)
-                play(best.channel, game = g)
-            else streamPickerGame.value = g
+            val order = confirmedGameOrder(g)
+            val best = order.firstOrNull()
+            if (best != null) play(best.channel, game = g, gameOrder = order) else streamPickerGame.value = g
         }
     }
 
