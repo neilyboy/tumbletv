@@ -67,15 +67,14 @@ internal fun SettingsTab(a: MainActivity, accent: Color) {
     var rowsFocused by remember { mutableStateOf(false) }
     var current by remember { mutableStateOf<String?>(null) }
     val armed = remember { mutableStateOf<String?>(null) }
-    var gallery by remember { mutableStateOf<ThemeGallery?>(null) }
+    var gallery by remember { mutableStateOf<ThemeStudio?>(null) }
     val chips = remember { PrefSection.entries.associateWith { FocusRequester() } }
     val firstRow = remember { FocusRequester() }
-    val accReq = remember { FocusRequester() }
     val bgReq = remember { FocusRequester() }
     a.recTick.intValue
     val groups = remember(a.shownChannels.value) { a.shownChannels.value.map { it.group }.distinct() }
-    val rows = prefRows(a, section, l, groups, armed, accReq, bgReq, accent) {
-        gallery = ThemeGallery(it == "accent", a.look.value)
+    val rows = prefRows(a, section, l, groups, armed, bgReq, accent) {
+        gallery = ThemeStudio(a.look.value)
     }
     DisposableEffect(Unit) {
         val h: () -> Boolean = {
@@ -99,12 +98,12 @@ internal fun SettingsTab(a: MainActivity, accent: Color) {
         val down = ev.type == KeyEventType.KeyDown
         when (ev.key) {
             Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown -> {
-                if (down) g.move(when (ev.key) {
-                    Key.DirectionUp -> -1
-                    Key.DirectionDown -> 1
-                    Key.DirectionLeft -> -5
-                    else -> 5
-                })
+                if (down) when (ev.key) {
+                    Key.DirectionUp -> g.move(-1)
+                    Key.DirectionDown -> g.move(1)
+                    Key.DirectionLeft -> g.adjust(-1)
+                    else -> g.adjust(1)
+                }
                 true
             }
             Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
@@ -161,7 +160,7 @@ internal fun SettingsTab(a: MainActivity, accent: Color) {
                 PrefHelp(rows.firstOrNull { it.id == current }, section, Modifier.width(340.dp).padding(top = 4.dp))
             }
         }
-        gallery?.let { ThemeBrowser(it, l, a.config.value?.accent.orEmpty(), a.resumeTick.intValue, a.homeThemed()) }
+        gallery?.let { StudioPanel(it, a.homeThemed()) }
     }
 }
 
@@ -176,7 +175,7 @@ private fun rowHeightLabel(dp: Int): String {
 }
 
 private fun prefRows(a: MainActivity, section: PrefSection, l: Look, groups: List<String>, armed: MutableState<String?>,
-                     accReq: FocusRequester, bgReq: FocusRequester, accent: Color, pick: (String) -> Unit): List<PrefRow> {
+                     bgReq: FocusRequester, accent: Color, pick: () -> Unit): List<PrefRow> {
     val pct = { v: Int -> "$v%" }
     fun look(change: Look.() -> Look) = a.setLook(a.look.value.change())
     val themed = a.homeThemed()
@@ -186,21 +185,17 @@ private fun prefRows(a: MainActivity, section: PrefSection, l: Look, groups: Lis
                 (l.scale * 100).roundToInt(), 70, 145, 5, pct, { look { copy(scale = 1f) } }) { v -> look { copy(scale = v / 100f) } },
             PrefScale("text", "Text size", "Changes lettering only, leaving cards, rows and artwork the same size.",
                 (l.text * 100).roundToInt(), 85, 140, 5, pct, { look { copy(text = 1f) } }) { v -> look { copy(text = v / 100f) } },
-            if (l.background == "gander slate") PrefAction("accent", "Accent color",
-                "Gander Slate always uses mint green. Choose a different background to pick your own accent.", "Mint   ·   part of Gander Slate", accent, accReq, run = {})
-            else PrefAction("accent", "Accent color", "Tints progress bars and small details. Remote focus and selection always stay mint green." +
-                if (themed) " Picking one here replaces the theme sent from Home." else "",
-                Look.ACCENTS.firstOrNull { it.first == l.accent }?.second ?: if (themed) "From Home" else l.accent, accent, accReq) { pick("accent") },
-            PrefAction("background", "Theme gallery", "Browse named backgrounds with a sample guide. OK applies a theme. Back keeps your current look." +
-                if (themed) " Saving a different one replaces the theme sent from Home." else "",
-                (if (l.background == "home") "Home wallpaper" else l.background.replaceFirstChar { it.uppercase() }) + if (themed) "   ·   from Home" else "",
-                Palette.bg, bgReq) { pick("background") },
-            if (l.background == "home") PrefScale("wall", "Wallpaper strength", "How strongly the Home wallpaper shows through behind TumbleTV.",
-                l.wallOpacity, 10, 100, 5, pct, { look { copy(wallOpacity = 50) } }) { v -> look { copy(wallOpacity = v) } } else null,
-            PrefAction("reset", "Reset appearance", "Returns sizes, colors and guide layout to how TumbleTV first looked." +
+            PrefAction("background", "Theme Studio", "Choose a collection, then mix artwork, colors, cards, type and navigation. Only OK saves. Back cancels.",
+                if (themed) "From Gander" else l.design?.let { design -> collections.entries.find { it.value == design }?.key ?: "Custom" }
+                    ?: l.background.replaceFirstChar { it.uppercase() }, accent, bgReq, pick),
+            PrefAction("reset", "Reset appearance", "Restore default sizing, colors and guide layout. Profiles, privacy and sources stay unchanged." +
                 if (themed) " This also drops the theme sent from Home." else "",
                 if (armed.value == "reset") "Press OK again to reset" else "") {
-                if (armed.value == "reset") { armed.value = null; a.setLook(Look()) } else armed.value = "reset"
+                if (armed.value == "reset") {
+                    armed.value = null
+                    a.setLook(l.copy(scale = 1f, text = 1f, rows = 1, guideHours = 3, rowDp = 0, channelColumn = 100,
+                        layout = "classic", background = "midnight", accent = "", scene = null, design = null))
+                } else armed.value = "reset"
             },
         )
         PrefSection.Guide -> {

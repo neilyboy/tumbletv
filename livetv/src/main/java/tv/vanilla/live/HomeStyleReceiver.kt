@@ -47,7 +47,7 @@ class HomeStyleReceiver : BroadcastReceiver() {
 
 fun Context.homeLook(base: Look): Look {
     val prefs = getSharedPreferences("home_style", Context.MODE_PRIVATE)
-    val palette = prefs.getString("palette", null) ?: return base
-    return base.copy(background = palette, accent = prefs.getString("accent", null) ?: base.accent,
+    val palette = prefs.getString("palette", null) ?: return base.migrateWallpaper()
+    return base.copy(background = palette, design = null, accent = prefs.getString("accent", null) ?: base.accent,
         scene = SceneStyle.decode(prefs.getString("sceneStyle", null)))
 }

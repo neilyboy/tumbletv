@@ -19,13 +19,14 @@ data class Look(
     /** Home screen "On now": "" recent + favorites, "fav" favorites only, "group:<name>" a guide group. */
     val onNow: String = "",
     val channelNumbers: Boolean = false,
-    /** How strongly Home's wallpaper shows through when background is "home", in percent. */
+    /** Retained for importing old wallpaper preferences. */
     val wallOpacity: Int = 50,
     val scene: SceneStyle? = null,
     /** Guide row height in dp once fine-tuned on the TV; 0 follows the [rows] preset. */
     val rowDp: Int = 0,
     /** Width of the guide's channel column, in percent of its standard width. */
     val channelColumn: Int = 100,
+    val design: ThemeDesign? = null,
 ) {
     /** Slate rows carry a progress rail, so its presets above Compact sit a little taller. */
     fun guideRowDp(): Int = if (rowDp > 0) rowDp else listOf(50, 62, 80)[rows.coerceIn(0, 2)] + if (background == "gander slate" && rows > 0) 14 else 0
@@ -37,7 +38,8 @@ data class Look(
             .putFloat("scale", scale).putFloat("text", text).putInt("rows", rows).putInt("hours", guideHours)
             .putString("accent", accent).putString("background", background).putBoolean("logos", guideLogos)
             .putInt("hero", hero).putBoolean("show_adult", adult).putBoolean("empty", emptySlots).putString("layout", layout).putString("onnow", onNow)
-            .putBoolean("channel_numbers", channelNumbers).putInt("wall", wallOpacity).putInt("row_dp", rowDp).putInt("chan_col", channelColumn).apply()
+            .putBoolean("channel_numbers", channelNumbers).putInt("wall", wallOpacity).putInt("row_dp", rowDp).putInt("chan_col", channelColumn)
+            .putString("studio_v1", design?.encode()).apply()
     }
 
     companion object {
@@ -96,6 +98,7 @@ data class Look(
                 p.getInt("hero", 1), p.getBoolean("show_adult", false), p.getBoolean("empty", false), p.getString("layout", "classic") ?: "classic", p.getString("onnow", "") ?: "",
                 p.getBoolean("channel_numbers", false), p.getInt("wall", 50),
                 rowDp = p.getInt("row_dp", 0), channelColumn = p.getInt("chan_col", 100),
+                design = ThemeDesign.decode(p.getString("studio_v1", null)),
             )
         }
 

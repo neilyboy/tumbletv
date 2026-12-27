@@ -73,13 +73,13 @@ fun RiverTab(a: MainActivity, c: LiveConfig?, accent: Color) {
         }
     }
     if (rows.isEmpty()) {
-        Text("Loading what's on…", color = Palette.sub, fontSize = 16.sp, modifier = Modifier.padding(48.dp))
+        Text("Loading what's on…", color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 16.sp, modifier = Modifier.padding(48.dp))
         return
     }
     LazyColumn(contentPadding = PaddingValues(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
         items(rows, key = { it.first }) { (title, list) ->
             Column {
-                Text("$title  ·  ${list.size}", color = Palette.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 48.dp, bottom = 10.dp))
+                Text("$title  ·  ${list.size}", color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 48.dp, bottom = 10.dp))
                 LazyRow(contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     items(list, key = { it.index }) { ch -> ChannelCard(a, ch, guide[ch.tvgId], accent, Modifier, preview = true, guideTime = guideTime) }
                 }
@@ -102,7 +102,7 @@ fun SurfTab(a: MainActivity, c: LiveConfig?, accent: Color) {
     val group = groups.getOrNull(gi.coerceIn(0, (groups.size - 1).coerceAtLeast(0)))
     val list = remember(chans, group, favs) { if (group == "★ Favorites") chans.filter { it.name in favs } else chans.filter { it.group == group } }
     if (list.isEmpty()) {
-        Text("Loading channels…", color = Palette.sub, fontSize = 16.sp, modifier = Modifier.padding(48.dp))
+        Text("Loading channels…", color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 16.sp, modifier = Modifier.padding(48.dp))
         return
     }
     val ch = list[ci.mod(list.size)]
@@ -133,30 +133,30 @@ fun SurfTab(a: MainActivity, c: LiveConfig?, accent: Color) {
                     else -> false
                 }
             }
-            .clip(RoundedCornerShape(28.dp))
+            .clip(Palette.corners(28))
             .background(Brush.linearGradient(listOf(Palette.focus.copy(alpha = if (focused) 0.35f else 0.2f), Palette.card, Palette.bg))),
     ) {
         Row(Modifier.fillMaxSize().padding(40.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(320.dp, 220.dp).clip(RoundedCornerShape(24.dp)).background(Color(0x22FFFFFF)), contentAlignment = Alignment.Center) {
                 if (ch.logo.isNotBlank()) AsyncImage(ch.logo, ch.name, Modifier.fillMaxSize(0.7f), contentScale = ContentScale.Fit)
-                else Text(ch.name, color = Palette.text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                else Text(ch.name, color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 28.sp, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.width(48.dp))
             Column(Modifier.weight(1f)) {
-                Text("${group.orEmpty()}  ·  ${ci.mod(list.size) + 1} of ${list.size}", color = Palette.sub, fontSize = 15.sp)
+                Text("${group.orEmpty()}  ·  ${ci.mod(list.size) + 1} of ${list.size}", color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 15.sp)
                 Row(Modifier.padding(top = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (Catchup.supports(ch)) CatchupBadge("Channel has catch-up")
-                    Text(listOf(a.look.value.channelNumber(ch.number), ch.name).filter { it.isNotBlank() }.joinToString("  "), color = Palette.text, fontSize = 22.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(listOf(a.look.value.channelNumber(ch.number), ch.name).filter { it.isNotBlank() }.joinToString("  "), color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 22.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
-                Text(now?.title ?: "No guide info", color = Palette.text, fontSize = 44.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 18.dp))
+                Text(now?.title ?: "No guide info", color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 44.sp, fontWeight = FontWeight.Bold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 18.dp))
                 if (now != null) {
-                    Text("${fmt.format(now.start)} – ${fmt.format(now.stop)}", color = Palette.sub, fontSize = 17.sp, modifier = Modifier.padding(top = 8.dp))
+                    Text("${fmt.format(now.start)} – ${fmt.format(now.stop)}", color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 17.sp, modifier = Modifier.padding(top = 8.dp))
                     Box(Modifier.padding(top = 12.dp).width(520.dp)) { ProgressBar(now, accent) }
-                    if (now.desc.isNotBlank()) Text(now.desc, color = Palette.sub, fontSize = 16.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 16.dp).widthIn(max = 900.dp))
+                    if (now.desc.isNotBlank()) Text(now.desc, color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 16.sp, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 16.dp).widthIn(max = 900.dp))
                 }
-                if (next != null) Text("Next  ${fmt.format(next.start)}  ${next.title}", color = Palette.sub, fontSize = 17.sp, modifier = Modifier.padding(top = 20.dp))
+                if (next != null) Text("Next  ${fmt.format(next.start)}  ${next.title}", color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 17.sp, modifier = Modifier.padding(top = 20.dp))
                 if (previous != null) Box(Modifier.padding(top = 8.dp)) { PastProgrammeLabel("Previous: ${previous.title}") }
-                if (ch.name in favs) Text("★ Favorite", color = Color(0xFFFFD166), fontSize = 15.sp, modifier = Modifier.padding(top = 12.dp))
+                if (ch.name in favs) Text("★ Favorite", color = Color(0xFFFFD166), fontFamily = Palette.design?.family(), fontSize = 15.sp, modifier = Modifier.padding(top = 12.dp))
             }
         }
         Row(Modifier.align(Alignment.BottomStart).padding(horizontal = 40.dp, vertical = 24.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -165,12 +165,12 @@ fun SurfTab(a: MainActivity, c: LiveConfig?, accent: Color) {
                 Column(Modifier.width(220.dp).clip(RoundedCornerShape(12.dp)).background(Color(0x22FFFFFF)).padding(10.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (Catchup.supports(n)) CatchupBadge("Channel has catch-up")
-                        Text(n.name, color = Palette.sub, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(n.name, color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
-                    Text(np?.title ?: "—", color = Palette.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(np?.title ?: "—", color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
         }
-        Text(if (focused) "▲▼ channels   ◀▶ groups   OK watch" else "Press ▼ to start surfing", color = Palette.sub, fontSize = 14.sp, modifier = Modifier.align(Alignment.BottomEnd).padding(horizontal = 40.dp, vertical = 30.dp))
+        Text(if (focused) "▲▼ channels   ◀▶ groups   OK watch" else "Press ▼ to start surfing", color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 14.sp, modifier = Modifier.align(Alignment.BottomEnd).padding(horizontal = 40.dp, vertical = 30.dp))
     }
 }

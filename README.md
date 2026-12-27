@@ -128,11 +128,15 @@ For ChanMesh, use the TV's device login—not the ChanMesh admin login. TumbleTV
 | Up/Down | Move through channels/categories |
 | Menu/Settings | Open profile, layout, look, sports-order, and source settings |
 
-### Theme gallery (v0.2.5-rc.15)
+### Theme Studio (v0.2.5-rc.16)
 
-Open Settings → Display → Theme gallery. Up and Down browse named backgrounds; Left and Right jump five choices. The sample guide previews card contrast and progress colors without changing the running player. Back cancels. OK applies only the highlighted choice on this TV. Choosing a different theme replaces the player's link to a look sent from Home, not the launcher itself. Use Gander's “Match player scene only” to restore that link.
+1. Open Settings → Display → Theme Studio. The editor starts on the current look. Use Up/Down to move through three pages and Left/Right to adjust a row. Only the sample guide changes while browsing.
+2. Under Scene, use Collection to try Slate Ridge, Alpine, Tidewater, Evergreen, Copper, After Hours, Blackout or Scoreboard. Changing collections replaces the draft. Pick a background and optional artwork, then adjust the tone and strength. The six pictures ship in the APK; the obsolete Vanilla Home wallpaper option now falls back to Ridge.
+3. Under Colors & cards, choose a decorative accent or adjust Custom hue in five-degree steps. Set card color, opacity and corner radius. Focus and selection remain mint green.
+4. Under Type & navigation, choose a typeface, text contrast, tab shape, spacing and clock position. Screen and text size are separate Display controls. Guide dimensions are in Settings → Guide.
+5. Press Back to discard the draft or OK to save on this TV. The active design persists across restarts. Choosing a different design replaces the player's link to a look sent from Home, not the launcher itself. Use Gander's “Match player scene only” to restore that link.
 
-Gander Slate keeps mint accents. For a custom accent choose regular Slate or another background, then open Accent color. Navigation focus stays mint.
+Theme Studio does not change your profiles, channel sources, recording destinations or privacy settings. Reset appearance requires confirmation.
 
 ## Category and sports ordering
 

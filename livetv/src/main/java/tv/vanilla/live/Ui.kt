@@ -116,7 +116,7 @@ fun LiveApp(a: MainActivity) {
     val look = a.look.value
     val slate = look.background == "gander slate"
     val accentHex = look.accent.ifBlank { c?.accent.orEmpty() }
-    val accent = if (slate) Palette.live else parseColor(accentHex.takeUnless { look.accent.isBlank() && it.trim().removePrefix("#").equals("E5484D", ignoreCase = true) }.orEmpty(), Palette.live)
+    val accent = look.design?.tint() ?: if (slate) Palette.live else parseColor(accentHex.takeUnless { look.accent.isBlank() && it.trim().removePrefix("#").equals("E5484D", ignoreCase = true) }.orEmpty(), Palette.live)
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     val live = a.livePlayback
     val mode = live.presentation.mode
@@ -151,10 +151,12 @@ fun LiveApp(a: MainActivity) {
     }
     val d = LocalDensity.current
     CompositionLocalProvider(LocalDensity provides Density(d.density * look.scale * BASE_SCALE, d.fontScale * look.text)) {
-    val scene = look.scene
+    val scene = look.design?.chrome() ?: look.scene
     val ground = Palette.bg
     Box(Modifier.fillMaxSize().background(remember(look.background, accent, ground) { backdrop(look, accent, ground) })) {
-        if (scene != null && !fullscreen && !(slate && keepsPreview(tab))) {
+        if (!fullscreen && look.design != null) {
+            StudioArt(look.design)
+        } else if (scene != null && !fullscreen && !(slate && keepsPreview(tab))) {
             val opacity = when (scene.tone) { "light" -> 0.46f; "color" -> 0.38f; else -> 0.22f }
             val filter = remember(scene.tone) {
                 if (scene.tone == "color") null else androidx.compose.ui.graphics.ColorFilter.colorMatrix(
@@ -164,7 +166,6 @@ fun LiveApp(a: MainActivity) {
             val scrim = remember(ground) { Brush.verticalGradient(listOf(ground.copy(alpha = .67f), ground.copy(alpha = .22f), ground.copy(alpha = .94f))) }
             Box(Modifier.fillMaxSize().background(scrim))
         }
-        if (look.background == "home") AsyncImage("$HOME_WALL?t=${a.resumeTick.intValue}", null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop, alpha = look.wallOpacity / 100f)
         a.sourceForm.value?.let { SourceForm(a, it, accent) }
         if (a.status.value == "setup") { SetupScreen(a, accent); return@Box }
         a.pinFor.value?.let { p -> PinPad("Enter PIN for ${p.name}", p.pin.length, accent, a::unlock) { a.pinFor.value = null }; return@Box }
@@ -178,23 +179,23 @@ fun LiveApp(a: MainActivity) {
             TopBar(scene, tabs, tab, accent, a.profile.value, a.profileIndex(), tabReq, a.tabDown.value, { topFocused = it }, { a.cycleProfile() }, ::pickTab)
             if (slate) Box(Modifier.fillMaxWidth().padding(horizontal = 48.dp).height(1.dp).background(Palette.cardFocused))
             val s = a.status.value
-            if (s.isNotBlank()) Text(s, color = Palette.sub, fontSize = 16.sp, modifier = Modifier.padding(horizontal = 48.dp, vertical = 4.dp))
+            if (s.isNotBlank()) Text(s, color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 16.sp, modifier = Modifier.padding(horizontal = 48.dp, vertical = 4.dp))
             if (preview) Box(Modifier.fillMaxWidth().height(158.dp).onGloballyPositioned {
                 previewTop = it.positionInRoot().y.roundToInt()
             }) {
                 val focus = spotlight.value
                 if (focus != null) Column(Modifier.align(Alignment.CenterStart).padding(end = 336.dp)) {
                     Text("PLAYING   /   " + live.channel?.name.orEmpty() + "     ·     Hold Back for full screen",
-                        color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                        color = accent, fontFamily = Palette.design?.family(), fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1,
                         overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 48.dp))
                     GuideDetails(focus.channel, focus.programme, focus.schedule, focus.now, accent)
                 } else Column(Modifier.align(Alignment.CenterStart).padding(start = 48.dp, end = 352.dp)) {
                     val game = live.game.takeIf { tab == Tab.Sports }
-                    Text("NOW PLAYING", color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    Text("NOW PLAYING", color = accent, fontFamily = Palette.design?.family(), fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     Text(game?.let { "${it.away.shortName.ifBlank { it.away.abbr }} at ${it.home.shortName.ifBlank { it.home.abbr }}" } ?: live.channel?.name.orEmpty(),
-                        color = Palette.text, fontSize = 26.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 26.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(if (tab == Tab.Sports) listOfNotNull(live.channel?.name.takeIf { game != null }, "Hold Back for full screen", "OK on another game switches").joinToString("   ·   ")
-                        else "OK on this channel or hold Back for full screen", color = Palette.sub, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        else "OK on this channel or hold Back for full screen", color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             Crossfade(tab, label = "tab") { t ->
@@ -225,14 +226,14 @@ fun LiveApp(a: MainActivity) {
             LaunchedEffect(label) { delay(180); visible = true }
             if (visible) Row(
                 Modifier.align(Alignment.BottomCenter).padding(bottom = 36.dp).widthIn(max = 640.dp)
-                    .clip(RoundedCornerShape(28.dp)).background(Palette.card)
+                    .clip(Palette.corners(28)).background(Palette.card)
                     .padding(horizontal = 20.dp, vertical = 12.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Box(Modifier.size(9.dp).background(accent, CircleShape))
-                Text("Checking feeds  ·  $label", color = Palette.text, fontSize = 16.sp,
+                Text("Checking feeds  ·  $label", color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 16.sp,
                     modifier = Modifier.weight(1f, fill = false), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("Back to cancel", color = Palette.sub, fontSize = 14.sp)
+                Text("Back to cancel", color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 14.sp)
             }
         }
         if (a.mvPicker.value) MultiviewPicker(a, accent)
@@ -245,7 +246,7 @@ fun LiveApp(a: MainActivity) {
         a.kickoff.value?.let { (g, ch) -> KickoffCard(g, ch.name, accent, Modifier.align(Alignment.BottomEnd)) }
         if (!fullscreen && a.typed.value.isNotEmpty()) {
             Text(
-                a.typed.value, color = Palette.text, fontSize = 44.sp, fontWeight = FontWeight.Bold,
+                a.typed.value, color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 44.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.TopEnd).padding(top = 90.dp, end = 48.dp).clip(RoundedCornerShape(14.dp)).background(Palette.card).padding(horizontal = 24.dp, vertical = 10.dp),
             )
         }
@@ -257,7 +258,7 @@ fun LiveApp(a: MainActivity) {
 private fun BarClock(compact: Boolean) {
     var now by remember { mutableStateOf(LocalDateTime.now()) }
     LaunchedEffect(Unit) { while (true) { now = LocalDateTime.now(); delay(60_000L - System.currentTimeMillis() % 60_000L) } }
-    Text(now.format(timeFmt), color = if (compact) Palette.text else Palette.sub, fontSize = if (compact) 15.sp else 20.sp, maxLines = 1)
+    Text(now.format(timeFmt), color = if (compact) Palette.text else Palette.sub, fontFamily = Palette.design?.family(), fontSize = if (compact) 15.sp else 20.sp, maxLines = 1)
 }
 
 @Composable
@@ -276,7 +277,7 @@ private fun TopBar(scene: SceneStyle?, tabs: List<Tab>, tab: Tab, accent: Color,
             listOf(12, 21, 15).forEach { h -> Box(Modifier.width(4.dp).height(h.dp).clip(CircleShape).background(accent)) }
         }
         Spacer(Modifier.width(10.dp))
-        Text(stringResource(R.string.app_name), color = Palette.text, fontSize = 20.sp, fontWeight = FontWeight.Black, maxLines = 1)
+        Text(stringResource(R.string.app_name), color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 20.sp, fontWeight = FontWeight.Black, maxLines = 1)
         Spacer(Modifier.width(16.dp))
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).onFocusChanged { onFocusIn(it.hasFocus) }.focusRestorer { req.getValue(tab) }.focusGroup()) {
         tabs.forEach { t ->
@@ -294,7 +295,7 @@ private fun TopBar(scene: SceneStyle?, tabs: List<Tab>, tab: Tab, accent: Color,
                 scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
             ) {
                 Column(Modifier.padding(horizontal = inset, vertical = 8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(t.label, fontSize = 16.sp, maxLines = 1, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+                    Text(t.label, fontFamily = Palette.design?.family(), fontSize = 16.sp, maxLines = 1, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
                 }
             }
         }
@@ -310,7 +311,7 @@ private fun TopBar(scene: SceneStyle?, tabs: List<Tab>, tab: Tab, accent: Color,
             Row(Modifier.padding(start = 5.dp, end = 16.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
                 Avatar(profile, profileIdx, 24.dp)
                 Spacer(Modifier.width(9.dp))
-                Text(profile.name, modifier = Modifier.widthIn(max = 112.dp), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(profile.name, modifier = Modifier.widthIn(max = 112.dp), fontFamily = Palette.design?.family(), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
         if (scene?.clock != "left") BarClock(scene != null)
@@ -399,7 +400,7 @@ private fun HomeTab(a: MainActivity, c: LiveConfig?, accent: Color) {
 @Composable
 private fun Shelf(title: String, content: @Composable () -> Unit) {
     Column {
-        Text(title, color = Palette.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 48.dp, bottom = 12.dp))
+        Text(title, color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 48.dp, bottom = 12.dp))
         content()
     }
 }
@@ -412,7 +413,7 @@ private fun Hero(g: Game, favs: Set<String>, accent: Color, compact: Boolean, mo
         onClick = onClick,
         onLongClick = onLong,
         modifier = (if (width != null) modifier.width(width) else modifier.padding(horizontal = 48.dp).fillMaxWidth()).height(if (compact) 150.dp else 260.dp),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(24.dp)),
+        shape = ClickableSurfaceDefaults.shape(Palette.corners(24)),
         colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.card),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
         border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Palette.focus))),
@@ -422,7 +423,7 @@ private fun Hero(g: Game, favs: Set<String>, accent: Color, compact: Boolean, mo
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000)))))
         Column(Modifier.fillMaxSize().padding(horizontal = 36.dp, vertical = if (compact) 14.dp else 22.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(LEAGUE_LABELS[g.league] ?: g.league.uppercase(), color = Palette.text.copy(alpha = 0.8f), fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+                Text(LEAGUE_LABELS[g.league] ?: g.league.uppercase(), color = Palette.text.copy(alpha = 0.8f), fontFamily = Palette.design?.family(), fontSize = 14.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
                 if (isFav(g, favs)) { Spacer(Modifier.width(10.dp)); Pill("YOUR TEAM", Color(0x33FFFFFF)) }
                 Spacer(Modifier.weight(1f))
                 StatusPill(g)
@@ -431,16 +432,16 @@ private fun Hero(g: Game, favs: Set<String>, accent: Color, compact: Boolean, mo
                 HeroTeam(g.away, compact, Modifier.weight(1f))
                 Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(if (width != null) 140.dp else 260.dp)) {
                     if (g.state == "pre") {
-                        Text(fmtKickoff(g.start), color = Palette.text, fontSize = if (compact) 26.sp else 34.sp, fontWeight = FontWeight.SemiBold)
+                        Text(fmtKickoff(g.start), color = Palette.text, fontFamily = Palette.design?.family(), fontSize = if (compact) 26.sp else 34.sp, fontWeight = FontWeight.SemiBold)
                     } else {
-                        Text("${g.away.score}  –  ${g.home.score}", color = Palette.text, fontSize = if (compact) 38.sp else 56.sp, fontWeight = FontWeight.Bold)
+                        Text("${g.away.score}  –  ${g.home.score}", color = Palette.text, fontFamily = Palette.design?.family(), fontSize = if (compact) 38.sp else 56.sp, fontWeight = FontWeight.Bold)
                     }
                 }
                 HeroTeam(g.home, compact, Modifier.weight(1f))
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(g.networks.joinToString("  ·  ").ifBlank { " " }, color = Palette.text.copy(alpha = 0.85f), fontSize = 15.sp, modifier = Modifier.weight(1f))
-                Text(if (g.state == "post") "Final" else "Press OK to watch", color = Palette.text.copy(alpha = 0.7f), fontSize = 14.sp)
+                Text(g.networks.joinToString("  ·  ").ifBlank { " " }, color = Palette.text.copy(alpha = 0.85f), fontFamily = Palette.design?.family(), fontSize = 15.sp, modifier = Modifier.weight(1f))
+                Text(if (g.state == "post") "Final" else "Press OK to watch", color = Palette.text.copy(alpha = 0.7f), fontFamily = Palette.design?.family(), fontSize = 14.sp)
             }
         }
     }
@@ -451,14 +452,14 @@ private fun HeroTeam(t: Team, compact: Boolean, modifier: Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         AsyncImage(t.logo, t.name, Modifier.size(if (compact) 48.dp else 96.dp))
         Spacer(Modifier.height(if (compact) 4.dp else 8.dp))
-        Text(t.shortName.ifBlank { t.abbr }, color = Palette.text, fontSize = if (compact) 17.sp else 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        Text(t.shortName.ifBlank { t.abbr }, color = Palette.text, fontFamily = Palette.design?.family(), fontSize = if (compact) 17.sp else 22.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
     }
 }
 
 @Composable
 private fun Pill(text: String, bg: Color, fg: Color = Palette.text) {
     Text(
-        text, color = fg, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
+        text, color = fg, fontFamily = Palette.design?.family(), fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp,
         modifier = Modifier.clip(RoundedCornerShape(50)).background(bg).padding(horizontal = 10.dp, vertical = 4.dp),
     )
 }
@@ -468,7 +469,7 @@ private fun StatusPill(g: Game) = when (g.state) {
     "in" -> Row(verticalAlignment = Alignment.CenterVertically) {
         Pill("LIVE", Palette.live, Palette.onLive)
         Spacer(Modifier.width(8.dp))
-        Text(g.detail, color = Palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+        Text(g.detail, color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
     }
     "pre" -> Pill(fmtKickoff(g.start).uppercase(), Color(0x33FFFFFF))
     else -> Pill(g.detail.uppercase(), Color(0x22FFFFFF), Palette.sub)
@@ -528,7 +529,7 @@ private fun GameCard(g: Game, favs: Set<String>, accent: Color, modifier: Modifi
             else if (ev.type == KeyEventType.KeyUp && longOk) { longOk = false; true }
             else false
         },
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(18.dp)),
+        shape = ClickableSurfaceDefaults.shape(Palette.corners(18)),
         colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.card),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.07f),
         border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Palette.focus))),
@@ -540,8 +541,8 @@ private fun GameCard(g: Game, favs: Set<String>, accent: Color, modifier: Modifi
         Box(Modifier.fillMaxSize().background(if (board) Color.Transparent else Color(0x40000000)))
         Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(LEAGUE_LABELS[g.league] ?: g.league.uppercase(), color = Palette.text.copy(alpha = 0.8f), fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                if (isFav(g, favs)) { Spacer(Modifier.width(6.dp)); Text("★", color = Color(0xFFFFD166), fontSize = 13.sp) }
+                Text(LEAGUE_LABELS[g.league] ?: g.league.uppercase(), color = Palette.text.copy(alpha = 0.8f), fontFamily = Palette.design?.family(), fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                if (isFav(g, favs)) { Spacer(Modifier.width(6.dp)); Text("★", color = Color(0xFFFFD166), fontFamily = Palette.design?.family(), fontSize = 13.sp) }
                 Spacer(Modifier.weight(1f))
                 if (blind && g.state != "pre") Pill(if (g.state == "in") "LIVE" else "FINAL", Palette.card)
                 else StatusPill(g)
@@ -562,9 +563,9 @@ private fun GameCard(g: Game, favs: Set<String>, accent: Color, modifier: Modifi
                 val route = confirmedRoute
                     ?: if (board && g.state == "in" && match != null) "Possible  /  " + match.channel.name
                     else g.networks.joinToString(" · ").ifBlank { " " }
-                Text(route, color = Palette.text.copy(alpha = .86f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (reminded) Text("REMINDER ON", color = accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                else if (onLong != null) Text(if (g.state == "pre") "Hold OK: remind" else "Hold OK: feeds", color = Palette.text.copy(alpha = .72f), fontSize = 11.sp)
+                Text(route, color = Palette.text.copy(alpha = .86f), fontFamily = Palette.design?.family(), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (reminded) Text("REMINDER ON", color = accent, fontFamily = Palette.design?.family(), fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                else if (onLong != null) Text(if (g.state == "pre") "Hold OK: remind" else "Hold OK: feeds", color = Palette.text.copy(alpha = .72f), fontFamily = Palette.design?.family(), fontSize = 11.sp)
             }
         }
     }
@@ -576,8 +577,8 @@ private fun CardTeam(t: Team, showScore: Boolean, dim: Boolean) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         AsyncImage(t.logo, null, Modifier.size(34.dp))
         Spacer(Modifier.width(12.dp))
-        Text(t.shortName.ifBlank { t.abbr }, color = col, fontSize = 19.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f), maxLines = 1)
-        if (showScore) Text(t.score, color = col, fontSize = 26.sp, fontWeight = FontWeight.Bold)
+        Text(t.shortName.ifBlank { t.abbr }, color = col, fontFamily = Palette.design?.family(), fontSize = 19.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f), maxLines = 1)
+        if (showScore) Text(t.score, color = col, fontFamily = Palette.design?.family(), fontSize = 26.sp, fontWeight = FontWeight.Bold)
     }
 }
 
@@ -601,29 +602,29 @@ internal fun ChannelCard(a: MainActivity, ch: Channel, progs: List<Programme>?, 
         onClick = { if (preview) a.preview(ch) else a.play(ch) },
         onLongClick = { if (preview) a.cellMenu.value = ch to now else a.channelAction(ch) },
         modifier = modifier.size(width = 250.dp, height = if (preview) 168.dp else 150.dp),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
+        shape = ClickableSurfaceDefaults.shape(Palette.corners(16)),
         colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.selected),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.07f),
         border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Palette.focus))),
     ) {
         Column(Modifier.fillMaxSize()) {
-            Box(Modifier.fillMaxWidth().height(78.dp).background(Color(0xFF1E2230)), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxWidth().height(78.dp).background(if (Palette.design == null) Color(0xFF1E2230) else Palette.cardFocused), contentAlignment = Alignment.Center) {
                 var logoFailed by remember(ch.logo) { mutableStateOf(false) }
                 Row(Modifier.padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (preview && Catchup.supports(ch)) CatchupBadge("Channel has catch-up")
                     if (ch.logo.isNotBlank() && !logoFailed) AsyncImage(ch.logo, ch.name, Modifier.height(48.dp).width(140.dp), contentScale = ContentScale.Fit, onError = { logoFailed = true })
-                    else Text(ch.name, color = Palette.text, fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    else Text(ch.name, color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 18.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
                 Row(Modifier.align(Alignment.TopStart).padding(8.dp)) {
-                    if (a.look.value.channelNumbers && ch.number.isNotBlank()) Text(ch.number, color = Palette.sub, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    if (a.look.value.channelNumbers && ch.number.isNotBlank()) Text(ch.number, color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                 }
-                if (fav) Text("★", color = Color(0xFFFFD166), fontSize = 14.sp, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp))
+                if (fav) Text("★", color = Color(0xFFFFD166), fontFamily = Palette.design?.family(), fontSize = 14.sp, modifier = Modifier.align(Alignment.TopEnd).padding(8.dp))
             }
             Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 8.dp)) {
-                Text(now?.title ?: ch.name, color = Palette.text, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(next?.let { "Next: ${it.title}" } ?: if (now != null) ch.name else " ", color = Palette.sub, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(now?.title ?: ch.name, color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(next?.let { "Next: ${it.title}" } ?: if (now != null) ch.name else " ", color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 if (previous != null) PastProgrammeLabel("Previous: ${previous.title}")
-                if (showGroup) Text(ch.group, color = Palette.sub, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (showGroup) Text(ch.group, color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.weight(1f))
                 if (now != null) ProgressBar(now, accent)
             }
@@ -633,7 +634,7 @@ internal fun ChannelCard(a: MainActivity, ch: Channel, progs: List<Programme>?, 
 
 @Composable
 internal fun CatchupBadge(label: String, color: Color = Color(0xFF8DE5B4)) {
-    Text("↺", color = color, fontSize = 14.sp, fontWeight = FontWeight.Bold,
+    Text("↺", color = color, fontFamily = Palette.design?.family(), fontSize = 14.sp, fontWeight = FontWeight.Bold,
         modifier = Modifier.padding(end = 5.dp).clearAndSetSemantics { contentDescription = label })
 }
 
@@ -641,7 +642,7 @@ internal fun CatchupBadge(label: String, color: Color = Color(0xFF8DE5B4)) {
 internal fun PastProgrammeLabel(title: String, color: Color = Palette.sub) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         CatchupBadge("Available on catch-up", color)
-        Text(title, color = color, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(title, color = color, fontFamily = Palette.design?.family(), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -671,9 +672,9 @@ private fun SportsTab(a: MainActivity, c: LiveConfig?, accent: Color) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 48.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Column(Modifier.weight(1f)) {
-                Text("Game day", color = Palette.text, fontSize = 36.sp, fontWeight = FontWeight.Bold)
+                Text("Game day", color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 36.sp, fontWeight = FontWeight.Bold)
                 Text(listOfNotNull("$live live", guideNotice(a.guideLoading.value, a.epg.value.isEmpty()), next?.let { "Next   ${it.away.abbr} at ${it.home.abbr}   ${fmtKickoff(it.start)}" }).joinToString("    /    "),
-                    fontSize = 17.sp, color = Palette.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    fontFamily = Palette.design?.family(), fontSize = 17.sp, color = Palette.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             BoardAction(if (blind) "Show scores" else "Hide scores", blind, accent) {
                 if (lane == GameLane.Close) lane = GameLane.Live
@@ -695,7 +696,7 @@ private fun SportsTab(a: MainActivity, c: LiveConfig?, accent: Color) {
                     lane == GameLane.Alerts -> "Hold OK on an upcoming game to set a reminder."
                     lane == GameLane.Teams -> "No games for your favorite teams on this schedule."
                     else -> "No games match this filter right now."
-                }, color = Palette.text, fontSize = 18.sp)
+                }, color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 18.sp)
                 BoardAction(if (games.isEmpty()) "Open guide" else "All games", false, accent) {
                     if (games.isEmpty()) a.openTab.value = "Guide" else lane = GameLane.All
                 }
@@ -738,7 +739,7 @@ private fun LocalSportsBoard(a: MainActivity, c: LiveConfig?, accent: Color) {
                 local == null -> "Reading the saved guide…"
                 events.isEmpty() -> "No sports listings in the next six hours."
                 else -> "On TV   /   Next six hours     ·     OK to watch or set a reminder"
-            }, color = Palette.sub, fontSize = 15.sp, modifier = Modifier.padding(bottom = 6.dp))
+            }, color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 15.sp, modifier = Modifier.padding(bottom = 6.dp))
         }
         if (events.isEmpty()) item {
             BoardAction("Browse all channels", false, accent) { a.openTab.value = "Guide" }
@@ -756,21 +757,21 @@ private fun LocalSportsBoard(a: MainActivity, c: LiveConfig?, accent: Color) {
                 }
             }, onLongClick = { if (ch in a.shownChannels.value) a.cellMenu.value = ch to p },
                 modifier = Modifier.fillMaxWidth().height(74.dp),
-                shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
+                shape = ClickableSurfaceDefaults.shape(Palette.corners(16)),
                 colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.focus,
                     contentColor = Palette.text, focusedContentColor = Palette.onFocus),
                 scale = ClickableSurfaceDefaults.scale(focusedScale = 1.018f)) {
                 Row(Modifier.fillMaxSize().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                    Text(if (playing) "ON NOW" else fmtTime(p.start), fontSize = 14.sp,
+                    Text(if (playing) "ON NOW" else fmtTime(p.start), fontFamily = Palette.design?.family(), fontSize = 14.sp,
                         fontWeight = FontWeight.Bold, modifier = Modifier.width(88.dp))
                     AsyncImage(ch.logo, null, Modifier.size(38.dp), contentScale = ContentScale.Fit)
                     Column(Modifier.weight(1f)) {
-                        Text(p.title, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(ch.name, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(p.title, fontFamily = Palette.design?.family(), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(ch.name, fontFamily = Palette.design?.family(), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     Text(if (playing) "${guideMinutesLeft(p, now)} min left" else if (reminded) "Reminder on" else "Remind me",
-                        fontSize = 14.sp)
+                        fontFamily = Palette.design?.family(), fontSize = 14.sp)
                 }
             }
         }
@@ -785,7 +786,7 @@ private fun BoardAction(label: String, selected: Boolean, accent: Color, click: 
             focusedContentColor = Palette.onFocus),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
         border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Palette.focus)))) {
-        Text(label, fontSize = 14.sp, maxLines = 1, fontWeight = FontWeight.Medium,
+        Text(label, fontFamily = Palette.design?.family(), fontSize = 14.sp, maxLines = 1, fontWeight = FontWeight.Medium,
             modifier = Modifier.padding(horizontal = 15.dp, vertical = 8.dp))
     }
 }
@@ -804,8 +805,8 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
     val showAdult = a.showAdult
     if (favoritesOnly && favs.isEmpty()) {
         Column(Modifier.fillMaxSize().padding(48.dp)) {
-            Text("No favorites yet", color = Palette.text, fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
-            Text("Hold OK on any channel in Home, Guide or Search to add it here.", color = Palette.sub, fontSize = 15.sp, modifier = Modifier.padding(top = 8.dp))
+            Text("No favorites yet", color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 22.sp, fontWeight = FontWeight.SemiBold)
+            Text("Hold OK on any channel in Home, Guide or Search to add it here.", color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 15.sp, modifier = Modifier.padding(top = 8.dp))
         }
         return
     }
@@ -973,7 +974,7 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
         if (spotlight == null) GuideDetails(previewChannel, previewProgramme, schedule, guideTime, accent)
         else SideEffect { spotlight.value = GuideSpotlight(previewChannel, previewProgramme, schedule, guideTime) }
         LazyRow(modifier = if (selected == LOCALS_NATIONAL || expanded) Modifier else downToNow, contentPadding = PaddingValues(horizontal = 48.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            item("grid:title") { Text(if (favoritesOnly) "Favorites" else "Classic grid", fontSize = 21.sp, fontWeight = FontWeight.SemiBold, color = Palette.text, modifier = Modifier.padding(end = 14.dp, top = 4.dp)) }
+            item("grid:title") { Text(if (favoritesOnly) "Favorites" else "Classic grid", fontFamily = Palette.design?.family(), fontSize = 21.sp, fontWeight = FontWeight.SemiBold, color = Palette.text, modifier = Modifier.padding(end = 14.dp, top = 4.dp)) }
             item("clock:now") { BoardAction("Now", offset == 0L, accent) {
                 offset = 0L
                 guideTime = System.currentTimeMillis()
@@ -1000,7 +1001,7 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
                     shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
                     colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.focus, contentColor = Palette.text, focusedContentColor = Palette.onFocus),
                     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
-                ) { Text("⊞  Multiview", fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), maxLines = 1) }
+                ) { Text("⊞  Multiview", fontFamily = Palette.design?.family(), fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), maxLines = 1) }
             }
             items(groupNames, key = { it }) { g ->
                 val sel = g == selected
@@ -1009,14 +1010,14 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
                     onClick = { hovered = null; group = g },
                     modifier = (if (sel) Modifier.focusRequester(chipFocus) else Modifier).onFocusChanged { if (it.isFocused) { focusedGroup = g; hovered = g } else if (focusedGroup == g) focusedGroup = null }
                         .jump(if (selected == LOCALS_NATIONAL) netFocus else if (expanded) azFocus else if (rows.isNotEmpty()) nowFocus else null, null),
-                    shape = ClickableSurfaceDefaults.shape(if (look.scene?.shape == "tile") RoundedCornerShape(8.dp) else RoundedCornerShape(50)),
+                    shape = ClickableSurfaceDefaults.shape(if (look.design?.tiles ?: (look.scene?.shape == "tile")) RoundedCornerShape(8.dp) else RoundedCornerShape(50)),
                     colors = ClickableSurfaceDefaults.colors(
                         containerColor = if (sel && focusedGroup == null) Palette.selected else Palette.card,
                         focusedContainerColor = Palette.focus,
                         contentColor = if (sel && focusedGroup == null) Palette.focus else Palette.text, focusedContentColor = Palette.onFocus,
                     ),
                     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
-                ) { Text(g, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), maxLines = 1) }
+                ) { Text(g, fontFamily = Palette.design?.family(), fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), maxLines = 1) }
             }
         }
         if (expanded) SubChips(listOf<String?>(null) + letters, letter, { it ?: "All" }, accent, downToNow, nowFocus.takeIf { rows.isNotEmpty() }, first = azFocus, up = chipUp) { letter = it }
@@ -1030,9 +1031,9 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
             val dpPerMs = gridW / windowMs.toFloat()
             Column {
                 Row(Modifier.padding(bottom = 6.dp)) {
-                    Text("${rows.size} channels  ·  ${fmtDay(windowStart)}", color = Palette.sub, fontWeight = FontWeight.Medium, fontSize = 13.sp, maxLines = 1, modifier = Modifier.width(chanW + 8.dp))
+                    Text("${rows.size} channels  ·  ${fmtDay(windowStart)}", color = Palette.sub, fontWeight = FontWeight.Medium, fontFamily = Palette.design?.family(), fontSize = 13.sp, maxLines = 1, modifier = Modifier.width(chanW + 8.dp))
                     val slots = look.guideHours * 2
-                    for (i in 0 until slots) Text(fmtTime(windowStart + i * 30 * 60_000L), color = Palette.sub, fontSize = 13.sp, modifier = Modifier.width(gridW / slots))
+                    for (i in 0 until slots) Text(fmtTime(windowStart + i * 30 * 60_000L), color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 13.sp, modifier = Modifier.width(gridW / slots))
                 }
                 LazyColumn(state = gridState, contentPadding = PaddingValues(bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     itemsIndexed(rows, key = { _, ch -> ch.index }) { i, ch ->
@@ -1109,7 +1110,7 @@ private fun <T> SubChips(values: List<T>, current: T, label: (T) -> String, acce
                     contentColor = if (sel) Palette.focus else Palette.text, focusedContentColor = Palette.onFocus,
                 ),
                 scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
-            ) { Text(label(v), fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), maxLines = 1) }
+            ) { Text(label(v), fontFamily = Palette.design?.family(), fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), maxLines = 1) }
         }
     }
 }
@@ -1127,10 +1128,10 @@ private fun GuideDetails(ch: Channel?, p: Programme?, schedule: List<Programme>,
                 p.start > now -> "UPCOMING"
                 else -> "EARLIER"
             }, ch?.name, p?.let { "${fmtTime(it.start)} – ${fmtTime(it.stop)}" }, left?.let { "$it min left" }).joinToString("   ·   "),
-                color = Palette.sub, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(p?.title ?: ch?.name ?: "No channels in this filter", color = Palette.text, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(p?.title ?: ch?.name ?: "No channels in this filter", color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 28.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(p?.desc?.takeIf { it.isNotBlank() && it.trim() != p.title.trim() } ?: if (ch == null) "Choose a different group or filter." else "OK to preview   ·   Hold OK for options",
-                color = Palette.sub, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             guideFraction(p, now)?.let { fraction ->
                 Box(Modifier.fillMaxWidth().height(3.dp).background(Palette.sub.copy(alpha = .22f))) {
                     Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(accent))
@@ -1142,8 +1143,8 @@ private fun GuideDetails(ch: Channel?, p: Programme?, schedule: List<Programme>,
             Box(Modifier.width(2.dp).height(74.dp).background(accent.copy(alpha = .75f)))
             Column(Modifier.fillMaxWidth(.32f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 val countdown = nextCountdown(p, next, now)
-                Text("UP NEXT   ${fmtTime(next.start)}" + (countdown?.let { "   ·   $it" } ?: ""), fontSize = 15.sp, color = Palette.sub, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(if (next.title == p?.title) "Same series" else next.title, color = Palette.text, fontSize = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text("UP NEXT   ${fmtTime(next.start)}" + (countdown?.let { "   ·   $it" } ?: ""), fontFamily = Palette.design?.family(), fontSize = 15.sp, color = Palette.sub, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (next.title == p?.title) "Same series" else next.title, color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -1196,13 +1197,13 @@ private fun GuideRow(
         ?: visible.lastOrNull()
     Row(Modifier.height(a.look.value.guideRowDp().dp), verticalAlignment = Alignment.CenterVertically) {
         Row(
-            Modifier.width(chanW).fillMaxHeight().clip(RoundedCornerShape(9.dp)).background(if (highlighted) Palette.selected else Palette.card).padding(horizontal = 8.dp),
+            Modifier.width(chanW).fillMaxHeight().clip(Palette.corners(9)).background(if (highlighted) Palette.selected else Palette.card).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            if (a.look.value.channelNumbers) Text(ch.number, color = Palette.sub, fontSize = 12.sp, maxLines = 1, modifier = Modifier.width(43.dp))
+            if (a.look.value.channelNumbers) Text(ch.number, color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 12.sp, maxLines = 1, modifier = Modifier.width(43.dp))
             if (a.look.value.guideLogos && ch.logo.isNotBlank()) { AsyncImage(ch.logo, null, Modifier.size(width = 38.dp, height = 30.dp), contentScale = ContentScale.Fit); Spacer(Modifier.width(7.dp)) }
             if (Catchup.supports(ch)) CatchupBadge("Channel has catch-up")
-            Text(ch.name, color = Palette.text, fontSize = 14.sp, fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(ch.name, color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 14.sp, fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Medium, maxLines = 2, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(8.dp))
         if (visible.isEmpty()) {
@@ -1234,7 +1235,7 @@ private fun GuideCell(title: String, sub: String, width: Dp, airing: Boolean, ac
         onClick = onClick,
         onLongClick = onLong,
         modifier = modifier.width(width.coerceAtLeast(8.dp)).fillMaxHeight().onFocusChanged { if (it.isFocused) onFocus() },
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+        shape = ClickableSurfaceDefaults.shape(Palette.corners(10)),
         colors = ClickableSurfaceDefaults.colors(
             containerColor = if (airing) lerp(Palette.card, Palette.focus, 0.09f) else Palette.card,
             focusedContainerColor = Palette.focus,
@@ -1251,10 +1252,10 @@ private fun GuideCell(title: String, sub: String, width: Dp, airing: Boolean, ac
                 }
             }
             Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                Text(title, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, fontFamily = Palette.design?.family(), fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val secondary = LocalContentColor.current.copy(alpha = 0.65f)
                 if (archived) PastProgrammeLabel(sub, secondary)
-                else if (sub.isNotBlank()) Text(sub, fontSize = 13.sp, maxLines = 1, color = secondary)
+                else if (sub.isNotBlank()) Text(sub, fontFamily = Palette.design?.family(), fontSize = 13.sp, maxLines = 1, color = secondary)
             }
         }
     }
@@ -1267,8 +1268,8 @@ private fun SetupScreen(a: MainActivity, accent: Color) {
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     Column(Modifier.fillMaxSize().padding(80.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
-        Text("Connect a Live TV source", color = Palette.text, fontSize = 30.sp)
-        Text("Use your ChanMesh device login, or enter an M3U playlist and its optional XMLTV guide link.", color = Palette.sub, fontSize = 18.sp)
+        Text("Connect a Live TV source", color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 30.sp)
+        Text("Use your ChanMesh device login, or enter an M3U playlist and its optional XMLTV guide link.", color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 18.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Button(colors = mintButtonColors(), modifier = Modifier.focusRequester(focus), onClick = { a.sourceForm.value = "xtream" }) { Text("Xtream Codes login") }
             Button(colors = mintButtonColors(), onClick = { a.sourceForm.value = "m3u" }) { Text("M3U playlist") }
@@ -1282,15 +1283,15 @@ fun KickoffCard(g: Game, channel: String, accent: Color, modifier: Modifier) {
         modifier.padding(40.dp).width(440.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xF0101218))
             .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(18.dp)).padding(20.dp)
     ) {
-        Text(if (g.state == "in") "GAME ON" else "KICKOFF", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+        Text(if (g.state == "in") "GAME ON" else "KICKOFF", color = accent, fontFamily = Palette.design?.family(), fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
         Spacer(Modifier.height(8.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             AsyncImage(g.away.logo, null, Modifier.size(32.dp))
-            Text("  ${g.away.shortName}  at  ${g.home.shortName}  ", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            Text("  ${g.away.shortName}  at  ${g.home.shortName}  ", color = Color.White, fontFamily = Palette.design?.family(), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             AsyncImage(g.home.logo, null, Modifier.size(32.dp))
         }
-        Text("on $channel", color = Palette.sub, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
-        Text("OK to watch  ·  Back to dismiss", color = Color(0x99FFFFFF), fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
+        Text("on $channel", color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+        Text("OK to watch  ·  Back to dismiss", color = Color(0x99FFFFFF), fontFamily = Palette.design?.family(), fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
     }
 }
 
@@ -1300,10 +1301,10 @@ fun RemindCard(title: String, channel: String, accent: Color, modifier: Modifier
         modifier.padding(40.dp).width(440.dp).clip(RoundedCornerShape(18.dp)).background(Color(0xF0101218))
             .border(1.dp, accent.copy(alpha = 0.5f), RoundedCornerShape(18.dp)).padding(20.dp)
     ) {
-        Text("STARTING NOW", color = accent, fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
-        Text(title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
-        Text("on $channel", color = Palette.sub, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
-        Text("OK to watch  ·  Back to dismiss", color = Color(0x99FFFFFF), fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
+        Text("STARTING NOW", color = accent, fontFamily = Palette.design?.family(), fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.5.sp)
+        Text(title, color = Color.White, fontFamily = Palette.design?.family(), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 8.dp))
+        Text("on $channel", color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp))
+        Text("OK to watch  ·  Back to dismiss", color = Color(0x99FFFFFF), fontFamily = Palette.design?.family(), fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp))
     }
 }
 
@@ -1351,16 +1352,16 @@ private fun MenuDialog(title: String, sub: String, items: List<Pair<String, () -
                     else !armed
                 }
         ) {
-            Text(title, color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
-            Text(sub, color = Palette.sub, fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp))
+            Text(title, color = Color.White, fontFamily = Palette.design?.family(), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text(sub, color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 13.sp, modifier = Modifier.padding(top = 2.dp, bottom = 6.dp))
             items.forEachIndexed { i, (label, act) ->
                 Surface(
                     onClick = act,
                     modifier = (if (i == 0) Modifier.focusRequester(first) else Modifier).fillMaxWidth().padding(top = 6.dp),
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                    shape = ClickableSurfaceDefaults.shape(Palette.corners(10)),
                     colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.focus, contentColor = Palette.text, focusedContentColor = Palette.onFocus),
                     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
-                ) { Text(label, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), maxLines = 1) }
+                ) { Text(label, fontFamily = Palette.design?.family(), fontSize = 15.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), maxLines = 1) }
             }
         }
         LaunchedEffect(Unit) { delay(60); runCatching { first.requestFocus() } }
@@ -1394,9 +1395,9 @@ private fun RecordingsTab(a: MainActivity, accent: Color) {
     val upcoming = sched.filter { it.start > now }
     LazyColumn(contentPadding = PaddingValues(top = 12.dp, bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (upcoming.isEmpty() && saved.isEmpty() && server.isEmpty()) item {
-            Text("No recordings yet. Hold OK on a show in the guide and pick Record.", color = Palette.sub, fontSize = 16.sp, modifier = Modifier.padding(horizontal = 48.dp, vertical = 12.dp))
+            Text("No recordings yet. Hold OK on a show in the guide and pick Record.", color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 16.sp, modifier = Modifier.padding(horizontal = 48.dp, vertical = 12.dp))
         }
-        fun header(t: String) = item { Text(t, color = Palette.sub, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 48.dp, top = 10.dp)) }
+        fun header(t: String) = item { Text(t, color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 48.dp, top = 10.dp)) }
         if (upcoming.isNotEmpty()) {
             header("Scheduled on this TV")
             items(upcoming, key = { "s" + it.key }) { r ->
@@ -1431,15 +1432,15 @@ private fun RecRow(time: String, title: String, sub: String, badge: String?, acc
     Surface(
         onClick = onClick, onLongClick = onLong,
         modifier = Modifier.padding(horizontal = 48.dp).fillMaxWidth(0.75f),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+        shape = ClickableSurfaceDefaults.shape(Palette.corners(12)),
         colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.selected, contentColor = Palette.text, focusedContentColor = Palette.text),
         border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Palette.focus))),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
     ) {
         Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Text(title, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOf(time, sub).filter { it.isNotBlank() }.joinToString("  ·  "), color = Palette.sub, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, fontFamily = Palette.design?.family(), fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(listOf(time, sub).filter { it.isNotBlank() }.joinToString("  ·  "), color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             if (badge != null) Pill(badge, accent)
         }
@@ -1473,7 +1474,7 @@ private fun SearchTab(a: MainActivity, accent: Color) {
     Column(Modifier.fillMaxSize()) {
         BasicTextField(
             value = q, onValueChange = { q = it }, singleLine = true, readOnly = !editing,
-            textStyle = TextStyle(color = Palette.text, fontSize = 20.sp), cursorBrush = SolidColor(Palette.focus),
+            textStyle = TextStyle(color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 20.sp), cursorBrush = SolidColor(Palette.focus),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { kb?.hide(); editing = false; fm.moveFocus(FocusDirection.Down) }),
             modifier = Modifier
@@ -1493,18 +1494,18 @@ private fun SearchTab(a: MainActivity, accent: Color) {
                 .padding(horizontal = 48.dp).width(640.dp).clip(RoundedCornerShape(12.dp)).background(Palette.card)
                 .border(if (fieldFocused) 2.dp else 1.dp, if (fieldFocused) Palette.focus else Palette.sub.copy(alpha = .4f), RoundedCornerShape(12.dp)).padding(horizontal = 18.dp, vertical = 14.dp),
             decorationBox = { inner ->
-                Box { if (q.isEmpty()) Text("Search channels and shows", color = Palette.sub, fontSize = 20.sp); inner() }
+                Box { if (q.isEmpty()) Text("Search channels and shows", color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 20.sp); inner() }
             },
         )
         Spacer(Modifier.height(18.dp))
         LazyColumn(contentPadding = PaddingValues(bottom = 56.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             if (results.channels.isNotEmpty()) item("ch") { ChannelShelf(a, "Channels", results.channels, guide, accent, null, showGroup = true) }
             if (results.shows.isNotEmpty()) {
-                item("sh") { Text("Shows", color = Palette.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 48.dp, top = 14.dp, bottom = 4.dp)) }
+                item("sh") { Text("Shows", color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 48.dp, top = 14.dp, bottom = 4.dp)) }
                 items(results.shows, key = { "${it.first.index}-${it.second.start}" }) { (ch, p) -> ShowRow(ch, p, accent, a.look.value.channelNumber(ch.number), { a.cellMenu.value = ch to p }) { a.play(ch) } }
             }
             if (q.trim().length >= 2 && results.channels.isEmpty() && results.shows.isEmpty()) {
-                item { Text("Nothing matches \"${q.trim()}\"", color = Palette.sub, fontSize = 17.sp, modifier = Modifier.padding(horizontal = 48.dp)) }
+                item { Text("Nothing matches \"${q.trim()}\"", color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 17.sp, modifier = Modifier.padding(horizontal = 48.dp)) }
             }
         }
     }
@@ -1516,18 +1517,18 @@ private fun ShowRow(ch: Channel, p: Programme, accent: Color, number: String, on
     Surface(
         onClick = onClick, onLongClick = onLong,
         modifier = Modifier.padding(horizontal = 48.dp).fillMaxWidth(0.75f),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
+        shape = ClickableSurfaceDefaults.shape(Palette.corners(12)),
         colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.selected, contentColor = Palette.text, focusedContentColor = Palette.text),
         border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Palette.focus))),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
     ) {
         Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(96.dp)) {
-                if (live) Pill("LIVE", Palette.live, Palette.onLive) else Text(fmtTime(p.start), color = Palette.sub, fontSize = 15.sp)
+                if (live) Pill("LIVE", Palette.live, Palette.onLive) else Text(fmtTime(p.start), color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 15.sp)
             }
             Column(Modifier.weight(1f)) {
-                Text(p.title, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(listOf(number, ch.name, ch.group).filter { it.isNotBlank() }.joinToString("  ·  "), color = Palette.sub, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(p.title, fontFamily = Palette.design?.family(), fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(listOf(number, ch.name, ch.group).filter { it.isNotBlank() }.joinToString("  ·  "), color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -1561,7 +1562,7 @@ private fun VodSources(a: MainActivity, list: List<Pair<String, Xc>>, series: Bo
                     shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
                     colors = ClickableSurfaceDefaults.colors(containerColor = if (n == i) Palette.selected else Palette.card, focusedContainerColor = Palette.focus, contentColor = Palette.text, focusedContentColor = Palette.onFocus),
                     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
-                ) { Text(name, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) }
+                ) { Text(name, fontFamily = Palette.design?.family(), fontSize = 13.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) }
             }
         }
         key(list[i].second) { VodTab(a, list[i].second, series, accent) }
@@ -1598,10 +1599,10 @@ private fun VodTab(a: MainActivity, xc: Xc, series: Boolean, accent: Color) {
                 Surface(
                     onClick = { cat = c },
                     modifier = Modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) cat = c },
-                    shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                    shape = ClickableSurfaceDefaults.shape(Palette.corners(10)),
                     colors = ClickableSurfaceDefaults.colors(containerColor = if (sel) Palette.selected else Color.Transparent, focusedContainerColor = Palette.focus, contentColor = if (sel) Palette.focus else Palette.sub, focusedContentColor = Palette.onFocus),
                     scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
-                ) { Text(c.name, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)) }
+                ) { Text(c.name, fontFamily = Palette.design?.family(), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)) }
             }
         }
         Spacer(Modifier.width(20.dp))
@@ -1631,20 +1632,20 @@ private fun PosterCard(title: String, poster: String, meta: String, accent: Colo
         Surface(
             onClick = onClick,
             modifier = Modifier.size(width = 112.dp, height = 166.dp),
-            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+            shape = ClickableSurfaceDefaults.shape(Palette.corners(10)),
             colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.card),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
             border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Palette.focus))),
             glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(Palette.focus.copy(alpha = 0.3f), 12.dp)),
         ) {
-            Text(title, color = Palette.sub, fontSize = 12.sp, maxLines = 4, modifier = Modifier.align(Alignment.Center).padding(8.dp))
+            Text(title, color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 12.sp, maxLines = 4, modifier = Modifier.align(Alignment.Center).padding(8.dp))
             if (poster.isNotBlank()) AsyncImage(poster, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             if (progress > 0f) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(4.dp).background(Color(0x80000000))) {
                 Box(Modifier.fillMaxHeight().fillMaxWidth(progress).background(accent))
             }
         }
-        Text(title, color = Palette.text, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(112.dp).padding(top = 6.dp))
-        if (meta.isNotBlank()) Text(meta, color = Palette.sub, fontSize = 11.sp, maxLines = 1, modifier = Modifier.width(112.dp))
+        Text(title, color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.width(112.dp).padding(top = 6.dp))
+        if (meta.isNotBlank()) Text(meta, color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 11.sp, maxLines = 1, modifier = Modifier.width(112.dp))
     }
 }
 
@@ -1673,10 +1674,10 @@ private fun SeriesDetail(a: MainActivity, xc: Xc, s: VodItem, accent: Color, onB
                 if (s.poster.isNotBlank()) AsyncImage(s.poster, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
             }
             Spacer(Modifier.height(12.dp))
-            Text(s.name, color = Palette.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 3)
-            Text(listOf(s.year, s.rating.let { if (it.isBlank()) "" else "★ $it" }).filter { it.isNotBlank() }.joinToString("  "), color = Palette.sub, fontSize = 13.sp)
+            Text(s.name, color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 18.sp, fontWeight = FontWeight.SemiBold, maxLines = 3)
+            Text(listOf(s.year, s.rating.let { if (it.isBlank()) "" else "★ $it" }).filter { it.isNotBlank() }.joinToString("  "), color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 13.sp)
             Spacer(Modifier.height(8.dp))
-            Text(s.plot, color = Palette.sub, fontSize = 12.sp, maxLines = 8, overflow = TextOverflow.Ellipsis)
+            Text(s.plot, color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 12.sp, maxLines = 8, overflow = TextOverflow.Ellipsis)
         }
         Spacer(Modifier.width(24.dp))
         val list = eps
@@ -1688,22 +1689,22 @@ private fun SeriesDetail(a: MainActivity, xc: Xc, s: VodItem, accent: Color, onB
                 LazyColumn(contentPadding = PaddingValues(bottom = 40.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     itemsIndexed(list, key = { _, e -> e.id }) { i, e ->
                         val showSeason = i == 0 || list[i - 1].season != e.season
-                        if (showSeason) Text("Season ${e.season}", color = Palette.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = if (i == 0) 0.dp else 12.dp, bottom = 4.dp))
+                        if (showSeason) Text("Season ${e.season}", color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = if (i == 0) 0.dp else 12.dp, bottom = 4.dp))
                         val key = "ep:${e.id}"
                         val r = resume[key]
                         Surface(
                             onClick = { a.playVod(xc.episodeUrl(e.id, e.ext), e.title.ifBlank { "Episode ${e.num}" }, "${s.name} · S${e.season} E${e.num}", s.poster, key) },
                             modifier = Modifier.fillMaxWidth().then(if (i == 0) Modifier.focusRequester(first) else Modifier),
-                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                            shape = ClickableSurfaceDefaults.shape(Palette.corners(10)),
                             colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.selected),
                             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
                             border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Palette.focus))),
                         ) {
                             Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
-                                    Text("E${e.num}", color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(44.dp))
-                                    Text(e.title.ifBlank { "Episode ${e.num}" }, color = Palette.text, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                    if (e.duration.isNotBlank()) Text(e.duration, color = Palette.sub, fontSize = 12.sp)
+                                    Text("E${e.num}", color = accent, fontFamily = Palette.design?.family(), fontSize = 13.sp, fontWeight = FontWeight.Bold, modifier = Modifier.width(44.dp))
+                                    Text(e.title.ifBlank { "Episode ${e.num}" }, color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                    if (e.duration.isNotBlank()) Text(e.duration, color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 12.sp)
                                 }
                                 if (r != null) Box(Modifier.padding(top = 6.dp).fillMaxWidth().height(3.dp).background(Color(0x40FFFFFF))) {
                                     Box(Modifier.fillMaxHeight().fillMaxWidth(r.progress).background(accent))
@@ -1722,7 +1723,7 @@ private fun MultiviewCard(n: Int, accent: Color, onClick: () -> Unit) {
     Surface(
         onClick = onClick,
         modifier = Modifier.size(width = 176.dp, height = 176.dp),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(18.dp)),
+        shape = ClickableSurfaceDefaults.shape(Palette.corners(18)),
         colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.card),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.07f),
         border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Palette.focus))),
@@ -1739,8 +1740,8 @@ private fun MultiviewCard(n: Int, accent: Color, onClick: () -> Unit) {
                     }
                 }
             }
-            Text("Multiview", color = Palette.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 14.dp))
-            Text("Pick up to $n channels", color = Palette.sub, fontSize = 12.sp)
+            Text("Multiview", color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 16.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(top = 14.dp))
+            Text("Pick up to $n channels", color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 12.sp)
         }
     }
 }
@@ -1779,7 +1780,7 @@ private fun StreamPicker(a: MainActivity, g: Game, accent: Color) {
     }) {
         Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 30.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("${g.away.shortName.ifBlank { g.away.abbr }} at ${g.home.shortName.ifBlank { g.home.abbr }}", color = Palette.text, fontSize = 25.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                Text("${g.away.shortName.ifBlank { g.away.abbr }} at ${g.home.shortName.ifBlank { g.home.abbr }}", color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 25.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 matches?.let { rows ->
                     val count = checkedFeeds(rows, reported, System.currentTimeMillis()).size
                     if (count > 0) Pill("$count GUIDE-CHECKED", Palette.live.copy(alpha = .14f), Palette.live)
@@ -1791,12 +1792,12 @@ private fun StreamPicker(a: MainActivity, g: Game, accent: Color) {
                     }
                 }
             }
-            Text("Choose a stream   ·   OK to watch   /   Back to cancel", color = Palette.sub, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp, bottom = 18.dp))
+            Text("Choose a stream   ·   OK to watch   /   Back to cancel", color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp, bottom = 18.dp))
             when {
-                matches == null -> Text("Scanning channels and guide…", color = Palette.sub, fontSize = 17.sp)
+                matches == null -> Text("Scanning channels and guide…", color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 17.sp)
                 matches!!.isEmpty() -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(if (notice != null && a.guideLoading.value) "Waiting for the guide. This list updates automatically."
-                        else "No matching streams found for ${g.networks.joinToString().ifBlank { g.name }}.", color = Palette.text, fontSize = 17.sp)
+                        else "No matching streams found for ${g.networks.joinToString().ifBlank { g.name }}.", color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 17.sp)
                     PickButton("Close", false, accent, Modifier.focusRequester(first)) { a.streamPickerGame.value = null }
                 }
                 else -> LazyColumn(verticalArrangement = Arrangement.spacedBy(10.dp), contentPadding = PaddingValues(bottom = 34.dp)) {
@@ -1818,10 +1819,10 @@ private fun StreamPicker(a: MainActivity, g: Game, accent: Color) {
                                 AsyncImage(m.channel.logo, null, Modifier.size(42.dp))
                                 Spacer(Modifier.width(14.dp))
                                 Column(Modifier.weight(1f)) {
-                                    Text(m.channel.name, fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                    Text(nowNext.first?.title ?: m.channel.group, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(m.channel.name, fontFamily = Palette.design?.family(), fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Text(nowNext.first?.title ?: m.channel.group, fontFamily = Palette.design?.family(), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 }
-                                Text(if (wrong) "REPORTED WRONG  ·  OK TO USE AGAIN" else m.reason.uppercase(), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                Text(if (wrong) "REPORTED WRONG  ·  OK TO USE AGAIN" else m.reason.uppercase(), fontFamily = Palette.design?.family(), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -1857,8 +1858,8 @@ private fun MultiviewPicker(a: MainActivity, accent: Color) {
     LaunchedEffect(Unit) { delay(150); runCatching { first.requestFocus() } }
     Box(Modifier.fillMaxSize().background(Palette.bg.copy(alpha = 0.97f))) {
         Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 28.dp)) {
-            Text("Multiview", color = Palette.text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-            Text("Choose 2–4 distinct channels. Each may need a connection. ChanMesh can share a channel already playing.", color = Palette.sub, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp, bottom = 14.dp))
+            Text("Multiview", color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 26.sp, fontWeight = FontWeight.Bold)
+            Text("Choose 2–4 distinct channels. Each may need a connection. ChanMesh can share a channel already playing.", color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp, bottom = 14.dp))
             Row(Modifier.fillMaxSize()) {
                 LazyColumn(Modifier.width(240.dp), verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
                     items(sections.size, key = { "$it:${sections[it].first}" }) { i ->
@@ -1866,13 +1867,13 @@ private fun MultiviewPicker(a: MainActivity, accent: Color) {
                         Surface(
                             onClick = { section = i },
                             modifier = Modifier.fillMaxWidth().height(38.dp).onFocusChanged { if (it.isFocused) section = i }.then(if (i == 0) Modifier.focusRequester(first) else Modifier),
-                            shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+                            shape = ClickableSurfaceDefaults.shape(Palette.corners(10)),
                             colors = ClickableSurfaceDefaults.colors(containerColor = if (i == section) Palette.selected else Color.Transparent, focusedContainerColor = Palette.focus, contentColor = if (i == section) Palette.focus else Palette.sub, focusedContentColor = Palette.onFocus),
                             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
                         ) {
                             Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(name, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                                Text(if (name == "Live games" && gameOpts == null) "…" else "${list.size}", fontSize = 12.sp)
+                                Text(name, fontFamily = Palette.design?.family(), fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                                Text(if (name == "Live games" && gameOpts == null) "…" else "${list.size}", fontFamily = Palette.design?.family(), fontSize = 12.sp)
                             }
                         }
                     }
@@ -1880,7 +1881,7 @@ private fun MultiviewPicker(a: MainActivity, accent: Color) {
                 Spacer(Modifier.width(20.dp))
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
                     if (opts.isEmpty()) item("empty") {
-                        Text(if (gameOpts == null) "Finding live games…" else "No live games with a channel right now.", color = Palette.sub, fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
+                        Text(if (gameOpts == null) "Finding live games…" else "No live games with a channel right now.", color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 14.sp, modifier = Modifier.padding(top = 8.dp))
                     }
                     items(opts.size, key = { "$section-${opts[it].first.index}" }) { i ->
                         val o = opts[i]
@@ -1897,8 +1898,8 @@ private fun MultiviewPicker(a: MainActivity, accent: Color) {
                     Spacer(Modifier.height(10.dp))
                     PickButton("Cancel", false, accent) { a.mvPicker.value = false }
                     Spacer(Modifier.height(20.dp))
-                    Text("Selected ${picked.size} of ${MultiviewActivity.MAX}", color = Palette.text, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    picked.forEachIndexed { i, p -> Text("${i + 1}.  ${p.second}", color = Palette.sub, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp)) }
+                    Text("Selected ${picked.size} of ${MultiviewActivity.MAX}", color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    picked.forEachIndexed { i, p -> Text("${i + 1}.  ${p.second}", color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(top = 6.dp)) }
                 }
             }
         }
@@ -1913,7 +1914,7 @@ private fun PickButton(label: String, primary: Boolean, accent: Color, modifier:
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
         colors = ClickableSurfaceDefaults.colors(containerColor = if (primary) Palette.selected else Palette.card, focusedContainerColor = Palette.focus, contentColor = Palette.text, focusedContentColor = Palette.onFocus),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
-    ) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) } }
+    ) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(label, fontFamily = Palette.design?.family(), fontSize = 15.sp, fontWeight = FontWeight.SemiBold) } }
 }
 
 @Composable
@@ -1921,22 +1922,19 @@ private fun PickRow(label: String, sub: String?, n: Int, accent: Color, onClick:
     Surface(
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().height(48.dp),
-        shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
+        shape = ClickableSurfaceDefaults.shape(Palette.corners(10)),
         colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.focus, contentColor = Palette.text, focusedContentColor = Palette.onFocus),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
     ) {
         Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(24.dp).clip(CircleShape).background(if (n > 0) Palette.focus else Color(0x22FFFFFF)), contentAlignment = Alignment.Center) {
-                if (n > 0) Text("$n", color = Palette.onFocus, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                if (n > 0) Text("$n", color = Palette.onFocus, fontFamily = Palette.design?.family(), fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.width(12.dp))
             Column {
-                Text(label, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (sub != null) Text(sub, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.alpha(0.7f))
+                Text(label, fontFamily = Palette.design?.family(), fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (sub != null) Text(sub, fontFamily = Palette.design?.family(), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.alpha(0.7f))
             }
         }
     }
 }
-
-/** Home's current wallpaper, shared by Vanilla Home. */
-const val HOME_WALL = "content://tv.vanilla.launcher.wallpaper/current.jpg"

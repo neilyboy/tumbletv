@@ -4,13 +4,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.unit.dp
 
 object Palette {
     var bg by mutableStateOf(Color(0xFF0B100E))
     var card by mutableStateOf(Color(0xFF111816))
     var cardFocused by mutableStateOf(Color(0xFF26322D))
-    val text = Color(0xFFE7F0EB)
-    val sub = Color(0xFF93A49C)
+    var text by mutableStateOf(Color(0xFFE7F0EB))
+    var sub by mutableStateOf(Color(0xFF93A49C))
+    var design by mutableStateOf<ThemeDesign?>(null)
+    fun corners(default: Int) = androidx.compose.foundation.shape.RoundedCornerShape((design?.radius ?: default).dp)
     val live = Color(0xFF72EDAF)
     val onLive = Color(0xFF0B100E)
 
@@ -21,7 +24,10 @@ object Palette {
     var gradient by mutableStateOf<List<Color>?>(null)
 
     fun apply(look: Look) {
-        val (b, c, f) = Look.BACKGROUNDS[look.background] ?: Look.BACKGROUNDS.getValue("midnight")
+        design = look.design
+        text = look.design?.ink() ?: Color(0xFFE7F0EB)
+        sub = look.design?.secondary() ?: Color(0xFF93A49C)
+        val (b, c, f) = look.design?.colors() ?: Look.BACKGROUNDS[look.background] ?: Look.BACKGROUNDS.getValue("midnight")
         bg = b; card = c; cardFocused = f; gradient = Look.GRADIENTS[look.background]
     }
 }

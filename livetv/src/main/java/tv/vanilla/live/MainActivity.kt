@@ -379,15 +379,15 @@ class MainActivity : ComponentActivity() {
     fun homeThemed() = getSharedPreferences("home_style", MODE_PRIVATE).contains("palette")
 
     fun setLook(l: Look) {
-        if (l.accent != look.value.accent || l.background != look.value.background) {
+        if (l.design != look.value.design || l.accent != look.value.accent || l.background != look.value.background) {
             getSharedPreferences("home_style", MODE_PRIVATE).edit().clear().apply()
             baseLook = l.copy(scene = null)
         } else {
-            baseLook = l.copy(accent = baseLook.accent, background = baseLook.background, scene = null)
+            baseLook = l.copy(accent = baseLook.accent, background = baseLook.background, scene = null, design = baseLook.design)
         }
         look.value = homeLook(baseLook)
         if (!showAdult && livePlayback.channel?.let { isAdultGroup(it.group) } == true) livePlayback.close()
-        Palette.apply(l)
+        Palette.apply(look.value)
         baseLook.save(this)
     }
 
