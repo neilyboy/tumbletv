@@ -80,6 +80,12 @@ import kotlin.math.roundToInt
 
 private enum class Tab(val label: String) { Home("Home"), Sports("Sports"), Guide("Guide"), Favorites("Favorites"), Movies("Movies"), Series("Series"), Search("Search"), Recordings("Recordings"), Settings("Settings") }
 
+/** Tabs that show the small playing preview instead of closing the stream. */
+private fun keepsPreview(tab: Tab) = tab == Tab.Guide || tab == Tab.Favorites || tab == Tab.Sports
+
+/** Where Back from full screen lands: the page the channel was opened from when it can keep the preview, else the Guide. */
+private fun fullscreenReturnTab(tab: Tab) = if (keepsPreview(tab)) tab else Tab.Guide
+
 private val timeFmt: DateTimeFormatter = DateTimeFormatter.ofPattern("h:mm a")
 fun fmtTime(ms: Long) = Instant.ofEpochMilli(ms).atZone(ZoneId.systemDefault()).format(timeFmt)
 private fun fmtKickoff(ms: Long): String {
@@ -114,12 +120,12 @@ fun LiveApp(a: MainActivity) {
     val live = a.livePlayback
     val mode = live.presentation.mode
     val fullscreen = mode == LivePresentation.Mode.Fullscreen
-    val preview = mode == LivePresentation.Mode.Preview && (tab == Tab.Guide || tab == Tab.Favorites)
+    val preview = mode == LivePresentation.Mode.Preview && keepsPreview(tab)
     var previewTop by remember { mutableIntStateOf(0) }
     val spotlight = remember(tab, preview, look.layout) { mutableStateOf<GuideSpotlight?>(null) }
     val tabState = rememberSaveableStateHolder()
     fun pickTab(next: Tab) {
-        if (mode == LivePresentation.Mode.Preview && next != Tab.Guide && next != Tab.Favorites) live.close()
+        if (mode == LivePresentation.Mode.Preview && !keepsPreview(next)) live.close()
         tab = next
     }
     LaunchedEffect(a.openSeries.value) { if (a.openSeries.value != null) pickTab(Tab.Series) }
@@ -130,9 +136,10 @@ fun LiveApp(a: MainActivity) {
     var lastBack by remember { mutableStateOf(0L) }
     BackHandler(enabled = a.status.value != "setup" && a.pinFor.value == null && a.adultPinAction.value == null && !a.showPicker.value && !a.mvPicker.value && a.streamPickerGame.value == null) {
         if (fullscreen) {
-            if (tab != Tab.Favorites) tab = Tab.Guide
+            // Back returns to where the channel was opened: the game board keeps its place and the stream keeps playing.
+            tab = fullscreenReturnTab(tab)
             live.presentation.showGuide()
-            a.guideRestore.intValue++
+            if (tab == Tab.Sports) a.gameRestore.intValue++ else a.guideRestore.intValue++
         } else if (topFocused) {
             val now = System.currentTimeMillis()
             if (now - lastBack < 2_500) a.finish()
@@ -178,9 +185,12 @@ fun LiveApp(a: MainActivity) {
                         overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 48.dp))
                     GuideDetails(focus.channel, focus.programme, focus.schedule, focus.now, accent)
                 } else Column(Modifier.align(Alignment.CenterStart).padding(start = 48.dp, end = 352.dp)) {
+                    val game = live.game.takeIf { tab == Tab.Sports }
                     Text("NOW PLAYING", color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    Text(live.channel?.name.orEmpty(), color = Palette.text, fontSize = 26.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text("OK on this channel or hold Back for full screen", color = Palette.sub, fontSize = 15.sp)
+                    Text(game?.let { "${it.away.shortName.ifBlank { it.away.abbr }} at ${it.home.shortName.ifBlank { it.home.abbr }}" } ?: live.channel?.name.orEmpty(),
+                        color = Palette.text, fontSize = 26.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (tab == Tab.Sports) listOfNotNull(live.channel?.name.takeIf { game != null }, "Hold Back for full screen", "OK on another game switches").joinToString("   ·   ")
+                        else "OK on this channel or hold Back for full screen", color = Palette.sub, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             Crossfade(tab, label = "tab") { t ->
@@ -468,7 +478,13 @@ private fun GameShelf(title: String, list: List<Game>, favs: Set<String>, accent
                 val match = found.firstOrNull()
                 // The card may only promise what a press would open: feeds the guide confirms right now.
                 val route = if (g.state == "in") gameRouteLabel(g.networks, found.filter { it.confirmedUntil > System.currentTimeMillis() }) else null
-                GameCard(g, favs, accent, Modifier, gameKey(g) in rem, { a?.toggleReminder(g) },
+                // Coming back from full screen puts focus on the game that was opened.
+                val back = remember { FocusRequester() }
+                val returning = a != null && board && a.returnGame.value == gameKey(g)
+                if (returning) LaunchedEffect(a!!.gameRestore.intValue) {
+                    if (a.gameRestore.intValue > 0) { delay(140); runCatching { back.requestFocus() }; a.gameRestore.intValue = 0 }
+                }
+                GameCard(g, favs, accent, if (returning) Modifier.focusRequester(back) else Modifier, gameKey(g) in rem, { a?.toggleReminder(g) },
                     match?.channel?.logo.orEmpty(), blind, board, match, route) { onPlay(g) }
             }
         }

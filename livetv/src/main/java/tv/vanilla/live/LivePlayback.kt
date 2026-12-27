@@ -124,6 +124,7 @@ internal class LivePlayback(private val host: MainActivity) {
     /** The matchup this channel was opened for, so a viewer can say it is the wrong game. */
     private val activeGame = mutableStateOf<Game?>(null)
     private val holdOk = HoldOk()
+    val game: Game? get() = activeGame.value
     private var audioDecoder: String? = null
     private val playedOnce = mutableStateOf(false)
     private val recovery = Handler(Looper.getMainLooper())

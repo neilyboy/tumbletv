@@ -94,6 +94,9 @@ class MainActivity : ComponentActivity() {
     val sportsOrder = mutableIntStateOf(0)
     val kickoff = mutableStateOf<Pair<Game, Channel>?>(null)
     val streamPickerGame = mutableStateOf<Game?>(null)
+    /** The game last opened from the board, so Back can return focus to its card. */
+    val returnGame = mutableStateOf<String?>(null)
+    val gameRestore = mutableIntStateOf(0)
     internal val wrongFeeds = mutableStateOf<List<WrongFeed>>(emptyList())
 
     private fun saveWrongFeeds(next: List<WrongFeed>) {
@@ -729,6 +732,7 @@ class MainActivity : ComponentActivity() {
     }
 
     fun playGame(g: Game) {
+        returnGame.value = gameKey(g)
         lifecycleScope.launch {
             val order = confirmedGameOrder(g)
             val best = order.firstOrNull()
