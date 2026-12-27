@@ -10,11 +10,11 @@ Building the whole system? The [Home TV Ubuntu installer](https://github.com/nei
 
 **[Complete setup: server to first TV](https://github.com/neilyboy/gander/blob/feat/unified-fleet/HOUSEHOLD.md)** · [Set up the TV](#from-home-to-fullscreen) · [Remote controls](#remote-control-model) · [Recovery lab](tools/README.md)
 
-Each app can run independently. This branch documents the integrated preview; a stable APK or container may have fewer features.
+Each app can run independently. Stable v0.2.4 uses the same signed APK as RC7. If you already have RC7, no reinstall is needed.
 
 ## From Home to fullscreen
 
-On development builds with decoder recovery, a malformed managed transport may request a fresh ChanMesh join during an already-budgeted reconnect. This does not add a retry, change saved URLs or rewrite HLS and standalone sources. Compatible relays skip cached bytes for that response only. Older relays may ignore the hint.
+In v0.2.4, a malformed managed transport may request a fresh ChanMesh join during an already-budgeted reconnect. This does not add a retry, change saved URLs or rewrite HLS and standalone sources. Compatible relays skip cached bytes for that response only. Older relays may ignore the hint.
 
 1. **Install the player.** Choose a signed APK from [Releases](https://github.com/neilyboy/tumbletv/releases), or use Gander's household build. Keep stable and preview builds separate. An existing install must accept the same signing identity. Do not uninstall to work around a mismatch.
 2. **Choose a source.** On a managed TV enable Live TV in Gander and choose a login. For standalone use [Connect a source](#connect-a-source). A ChanMesh device credential is sufficient. Do not add the original providers again alongside the relay unless you deliberately want independent connections.

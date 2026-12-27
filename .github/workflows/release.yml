@@ -19,6 +19,8 @@ permissions:
 
 jobs:
   build-release:
+    # Promote the verified RC7 bytes without producing a new timestamp-based APK.
+    if: github.event_name != 'push' || github.ref_name != 'v0.2.4'
     runs-on: ubuntu-latest
     env:
       TAG: ${{ github.event.inputs.tag || github.ref_name }}
@@ -96,7 +98,8 @@ jobs:
           if [[ "$TAG" == *-rc.* ]]; then
             gh release create "$TAG" "$asset" --prerelease --latest=false --title "TumbleTV $TAG" --notes "Gander appearance pilot. Test on a single idle TV before wider use." --target "$RELEASE_TARGET"
           elif gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" "$asset" --clobber
+            echo "Refusing to replace a published APK. Use a new tag." >&2
+            exit 1
           else
             gh release create "$TAG" "$asset" --title "TumbleTV $TAG" --generate-notes --target "$RELEASE_TARGET"
           fi
