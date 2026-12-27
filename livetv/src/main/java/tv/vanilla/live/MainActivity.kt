@@ -374,14 +374,6 @@ class MainActivity : ComponentActivity() {
         resume.value = ResumeStore.all(this, profile.value.name)
     }
 
-    /** Shows a look without saving it, so browsing swatches can never replace a saved look or a Home theme. */
-    fun previewLook(l: Look) {
-        look.value = l
-        Palette.apply(l)
-    }
-
-    /** Puts the saved look back after [previewLook]. */
-    fun endPreview() = applyAppearance(baseLook)
 
     /** True while the Home screen's theme is styling the player. */
     fun homeThemed() = getSharedPreferences("home_style", MODE_PRIVATE).contains("palette")

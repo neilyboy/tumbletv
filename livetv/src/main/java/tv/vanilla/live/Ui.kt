@@ -1545,44 +1545,6 @@ fun backdrop(l: Look, accent: Color, base: Color = Palette.bg): Brush {
     }
 }
 
-/** A grid of swatches beside the settings list. Moving onto one previews it; OK or Back closes. */
-@Composable
-internal fun ColorPicker(title: String, opts: List<Triple<String, String, Brush>>, current: String, accent: Color,
-                        onFocus: (String) -> Unit, onPick: (String) -> Unit, done: () -> Unit, left: () -> Unit) {
-    val req = remember { FocusRequester() }
-    var name by remember { mutableStateOf(opts.firstOrNull { it.first == current }?.second ?: "") }
-    var had by remember { mutableStateOf(false) }
-    val start = opts.indexOfFirst { it.first == current }.coerceAtLeast(0)
-    LaunchedEffect(Unit) { delay(60); runCatching { req.requestFocus() } }
-    // Previewing restyles the whole app, so wait until the cursor settles; scrolling through swatches stays quick.
-    var hover by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(hover) { hover?.let { delay(220); onFocus(it) } }
-    Column(
-        Modifier.width(380.dp).clip(RoundedCornerShape(16.dp)).background(Palette.card.copy(alpha = 0.97f))
-            .border(1.dp, accent.copy(alpha = 0.4f), RoundedCornerShape(16.dp)).padding(16.dp)
-            .onFocusChanged { if (it.hasFocus) had = true else if (had) left() }
-    ) {
-        Text(title, color = Palette.text, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-        Text(name, color = Palette.sub, fontSize = 14.sp, modifier = Modifier.padding(top = 2.dp, bottom = 12.dp))
-        LazyVerticalGrid(GridCells.Fixed(5), Modifier.heightIn(max = 520.dp), verticalArrangement = Arrangement.spacedBy(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp), contentPadding = PaddingValues(4.dp)) {
-            items(opts.size) { i ->
-                val (k, n, b) = opts[i]
-                Surface(
-                    onClick = { onPick(k); done() },
-                    modifier = (if (i == start) Modifier.focusRequester(req) else Modifier).size(52.dp)
-                        .onFocusChanged { if (it.isFocused) { name = n; hover = k } },
-                    shape = ClickableSurfaceDefaults.shape(CircleShape),
-                    colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
-                    border = ClickableSurfaceDefaults.border(
-                        border = Border(BorderStroke(1.dp, if (k == current) Palette.focus else Palette.sub.copy(alpha = 0.3f))),
-                        focusedBorder = Border(BorderStroke(3.dp, Palette.focus))),
-                    scale = ClickableSurfaceDefaults.scale(focusedScale = 1.15f),
-                ) { Box(Modifier.fillMaxSize().background(b)) }
-            }
-        }
-    }
-}
 
 // ---------------------------------------------------------------- Movies & Series
 

@@ -128,6 +128,12 @@ For ChanMesh, use the TV's device login—not the ChanMesh admin login. TumbleTV
 | Up/Down | Move through channels/categories |
 | Menu/Settings | Open profile, layout, look, sports-order, and source settings |
 
+### Theme gallery (v0.2.5-rc.15)
+
+Open Settings → Display → Theme gallery. Up and Down browse named backgrounds; Left and Right jump five choices. The sample guide previews card contrast and progress colors without changing the running player. Back cancels. OK applies only the highlighted choice on this TV. Choosing a different theme replaces the player's link to a look sent from Home, not the launcher itself. Use Gander's “Match player scene only” to restore that link.
+
+Gander Slate keeps mint accents. For a custom accent choose regular Slate or another background, then open Accent color. Navigation focus stays mint.
+
 ## Category and sports ordering
 
 TumbleTV now follows the source playlist's category order by default. This matters for curated servers such as ChanMesh: the categories you organize upstream remain the categories you see on the TV.

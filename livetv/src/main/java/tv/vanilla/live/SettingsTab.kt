@@ -20,10 +20,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.focusRestorer
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -34,8 +31,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.tv.material3.*
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 private enum class PrefSection(val label: String, val about: String) {
@@ -72,24 +67,20 @@ internal fun SettingsTab(a: MainActivity, accent: Color) {
     var rowsFocused by remember { mutableStateOf(false) }
     var current by remember { mutableStateOf<String?>(null) }
     val armed = remember { mutableStateOf<String?>(null) }
-    var pick by remember { mutableStateOf<String?>(null) }
+    var gallery by remember { mutableStateOf<ThemeGallery?>(null) }
     val chips = remember { PrefSection.entries.associateWith { FocusRequester() } }
     val firstRow = remember { FocusRequester() }
     val accReq = remember { FocusRequester() }
     val bgReq = remember { FocusRequester() }
-    val scope = rememberCoroutineScope()
     a.recTick.intValue
     val groups = remember(a.shownChannels.value) { a.shownChannels.value.map { it.group }.distinct() }
-    val rows = prefRows(a, section, l, groups, armed, accReq, bgReq, accent) { pick = it }
-    // Move focus off the swatches before removing them, or the key event lands on a detached node.
-    val closePicker: () -> Unit = {
-        runCatching { (if (pick == "accent") accReq else bgReq).requestFocus() }
-        scope.launch { delay(40); pick = null }
+    val rows = prefRows(a, section, l, groups, armed, accReq, bgReq, accent) {
+        gallery = ThemeGallery(it == "accent", a.look.value)
     }
     DisposableEffect(Unit) {
         val h: () -> Boolean = {
             when {
-                pick != null -> { closePicker(); true }
+                gallery != null -> { gallery = null; true }
                 rowsFocused -> { runCatching { chips.getValue(section).requestFocus() }; true }
                 else -> false
             }
@@ -102,7 +93,31 @@ internal fun SettingsTab(a: MainActivity, accent: Color) {
         a.tabDown.value = chip
         onDispose { if (a.tabDown.value === chip) a.tabDown.value = null }
     }
-    Box(Modifier.fillMaxSize()) {
+    // Keep the originating row focused. No focus transfers or delayed close events.
+    Box(Modifier.fillMaxSize().onPreviewKeyEvent { ev ->
+        val g = gallery ?: return@onPreviewKeyEvent false
+        val down = ev.type == KeyEventType.KeyDown
+        when (ev.key) {
+            Key.DirectionLeft, Key.DirectionRight, Key.DirectionUp, Key.DirectionDown -> {
+                if (down) g.move(when (ev.key) {
+                    Key.DirectionUp -> -1
+                    Key.DirectionDown -> 1
+                    Key.DirectionLeft -> -5
+                    else -> 5
+                })
+                true
+            }
+            Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
+                if (down) g.pressed = true
+                else if (g.pressed) {
+                    gallery = null
+                    g.commit(a.look.value)?.let { a.setLook(it) }
+                }
+                true
+            }
+            else -> false
+        }
+    }) {
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().padding(start = 48.dp, end = 48.dp, top = 4.dp, bottom = 4.dp), verticalAlignment = Alignment.Bottom) {
                 Text("Settings", color = Palette.text, fontSize = 28.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
@@ -146,22 +161,7 @@ internal fun SettingsTab(a: MainActivity, accent: Color) {
                 PrefHelp(rows.firstOrNull { it.id == current }, section, Modifier.width(340.dp).padding(top = 4.dp))
             }
         }
-        pick?.let { what ->
-            val cfgAccent = parseColor(a.config.value?.accent ?: "", Palette.live)
-            val opts = if (what == "accent") Look.ACCENTS.map { (k, n) -> Triple(k, n, SolidColor(if (k.isBlank()) cfgAccent else parseColor(k, cfgAccent)) as Brush) }
-                else listOf(Triple("home", "Home wallpaper", Brush.linearGradient(listOf(lerp(accent, Color.Black, 0.3f), Color(0xFF223A52), Color(0xFF0B0D12))) as Brush)) +
-                    Look.BACKGROUNDS.map { (k, t) -> Triple(k, k.replaceFirstChar { it.uppercase() }, backdrop(Look(background = k), accent, t.first)) }
-            // Swatches only preview. Nothing is saved, and a theme sent from Home is left alone, until OK picks a different one.
-            val saved = remember(what) { if (what == "accent") l.accent else l.background }
-            fun Look.with(k: String) = if (what == "accent") copy(accent = k) else copy(background = k, scene = if (k == saved) scene else null)
-            DisposableEffect(what) { onDispose { a.endPreview() } }
-            Box(Modifier.align(Alignment.TopEnd).padding(top = 16.dp, end = 40.dp)) {
-                ColorPicker(if (what == "accent") "Accent color" else "Background", opts, saved, accent,
-                    onFocus = { k -> a.previewLook(a.look.value.with(k)) },
-                    onPick = { k -> a.endPreview(); if (k != saved) a.setLook(a.look.value.with(k)) },
-                    done = closePicker, left = { pick = null })
-            }
-        }
+        gallery?.let { ThemeBrowser(it, l, a.config.value?.accent.orEmpty(), a.resumeTick.intValue, a.homeThemed()) }
     }
 }
 
@@ -191,7 +191,7 @@ private fun prefRows(a: MainActivity, section: PrefSection, l: Look, groups: Lis
             else PrefAction("accent", "Accent color", "Tints progress bars and small details. Remote focus and selection always stay mint green." +
                 if (themed) " Picking one here replaces the theme sent from Home." else "",
                 Look.ACCENTS.firstOrNull { it.first == l.accent }?.second ?: if (themed) "From Home" else l.accent, accent, accReq) { pick("accent") },
-            PrefAction("background", "Background", "The backdrop behind every screen. Moving over a swatch only previews it; OK saves it." +
+            PrefAction("background", "Theme gallery", "Browse named backgrounds with a sample guide. OK applies a theme. Back keeps your current look." +
                 if (themed) " Saving a different one replaces the theme sent from Home." else "",
                 (if (l.background == "home") "Home wallpaper" else l.background.replaceFirstChar { it.uppercase() }) + if (themed) "   ·   from Home" else "",
                 Palette.bg, bgReq) { pick("background") },
