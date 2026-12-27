@@ -108,13 +108,13 @@ internal fun ChannelSourcesDialog(a: MainActivity, channel: Channel, request: Ch
             Text(channel.name, color = Palette.text, fontSize = 24.sp)
             Text("Source measurements are collected only during playback.", color = Palette.sub)
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(onClick = { dismiss(); a.play(channel) }, modifier = Modifier.focusRequester(focus)) {
+                Button(colors = mintButtonColors(), onClick = { dismiss(); a.play(channel) }, modifier = Modifier.focusRequester(focus)) {
                     Text("Play automatic")
                 }
-                Button(onClick = { a.toggleFavorite(channel); dismiss() }) {
+                Button(colors = mintButtonColors(), onClick = { a.toggleFavorite(channel); dismiss() }) {
                     Text(if (channel.name in a.favorites.value) "Remove favorite" else "Add favorite")
                 }
-                Button(onClick = dismiss) { Text("Close") }
+                Button(colors = mintButtonColors(), onClick = dismiss) { Text("Close") }
             }
             when {
                 failed -> Text("Source details unavailable", color = Palette.text)
@@ -122,7 +122,7 @@ internal fun ChannelSourcesDialog(a: MainActivity, channel: Channel, request: Ch
                 rows!!.isEmpty() -> Text("No sources available", color = Palette.sub)
                 else -> LazyColumn(Modifier.heightIn(max = 330.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(rows!!, key = { it.id }) { row ->
-                        Button(onClick = { dismiss(); a.play(channel, sourceUrl = request.pinned(row.id)) }, modifier = Modifier.fillMaxWidth()) {
+                        Button(colors = mintButtonColors(), onClick = { dismiss(); a.play(channel, sourceUrl = request.pinned(row.id)) }, modifier = Modifier.fillMaxWidth()) {
                             Column {
                                 Text(row.provider)
                                 Text(row.summary, fontSize = 12.sp)

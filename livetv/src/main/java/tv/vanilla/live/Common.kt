@@ -13,6 +13,11 @@ object Palette {
     val sub = Color(0xFF93A49C)
     val live = Color(0xFF72EDAF)
     val onLive = Color(0xFF0B100E)
+
+    // Navigation is independent of wallpaper, team colors and the decorative accent.
+    val focus = live
+    val onFocus = onLive
+    val selected = Color(0xFF203E35)
     var gradient by mutableStateOf<List<Color>?>(null)
 
     fun apply(look: Look) {

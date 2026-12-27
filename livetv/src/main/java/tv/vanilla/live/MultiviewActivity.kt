@@ -43,7 +43,7 @@ class MultiviewActivity : ComponentActivity() {
     private val hint = mutableIntStateOf(0)
     private var indices = intArrayOf()
     private var labels = arrayOf<String>()
-    private val tileAccent by lazy { parseColor(intent.getStringExtra("accent").orEmpty(), Color.White) }
+    private val tileAccent = Palette.focus
     private val tileShape by lazy { RoundedCornerShape(if (intent.getBooleanExtra("square", false)) 6.dp else 18.dp) }
 
     override fun onCreate(savedInstanceState: Bundle?) {

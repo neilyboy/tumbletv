@@ -71,7 +71,7 @@ private fun TvField(label: String, value: String, accent: Color, secret: Boolean
         Text(label, color = Palette.sub, fontSize = 13.sp, modifier = Modifier.padding(bottom = 4.dp))
         BasicTextField(
             value = value, onValueChange = onChange, singleLine = true, readOnly = !editing,
-            textStyle = TextStyle(color = Palette.text, fontSize = 17.sp), cursorBrush = SolidColor(accent),
+            textStyle = TextStyle(color = Palette.text, fontSize = 17.sp), cursorBrush = SolidColor(Palette.focus),
             visualTransformation = if (secret && !editing) androidx.compose.ui.text.input.PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Next, autoCorrectEnabled = false),
             keyboardActions = KeyboardActions(onNext = { kb?.hide(); editing = false; fm.moveFocus(FocusDirection.Down) }),
@@ -87,7 +87,7 @@ private fun TvField(label: String, value: String, accent: Color, secret: Boolean
                     }
                 }
                 .width(560.dp).clip(RoundedCornerShape(10.dp)).background(Palette.card)
-                .border(if (focused) 2.dp else 1.dp, if (focused) accent else Palette.sub.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
+                .border(if (focused) 2.dp else 1.dp, if (focused) Palette.focus else Palette.sub.copy(alpha = 0.4f), RoundedCornerShape(10.dp))
                 .padding(horizontal = 14.dp, vertical = 11.dp),
         )
     }
@@ -144,7 +144,7 @@ fun SourceForm(a: MainActivity, kind: String, accent: Color) {
             TvField("Guide (XMLTV) link, optional", epg, accent, modifier = Modifier.focusProperties { down = save }) { epg = it }
             if (msg.isNotBlank()) Text(msg, color = if (busy) Palette.sub else Color(0xFFFF8A80), fontSize = 14.sp)
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.padding(top = 6.dp)) {
-                Button(enabled = !busy, modifier = Modifier.focusRequester(save), onClick = {
+                Button(colors = mintButtonColors(), enabled = !busy, modifier = Modifier.focusRequester(save), onClick = {
                     val o = org.json.JSONObject().put("name", name).put("type", kind).put("url", url).put("username", user).put("password", pass).put("epg", epg)
                     val src = Source.fromJson(o) ?: run { msg = if (xtream) "Fill in the server, username and password." else "Fill in the M3U link."; return@Button }
                     busy = true; msg = "Checking…"
@@ -154,7 +154,7 @@ fun SourceForm(a: MainActivity, kind: String, accent: Color) {
                         if (err != null) msg = err else { a.sourceForm.value = null; a.addSource(src) }
                     }
                 }) { Text("Save") }
-                Button(onClick = { a.sourceForm.value = null }) { Text("Cancel") }
+                Button(colors = mintButtonColors(), onClick = { a.sourceForm.value = null }) { Text("Cancel") }
             }
         }
     }

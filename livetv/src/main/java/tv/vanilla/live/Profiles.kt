@@ -75,12 +75,12 @@ fun ProfilePicker(a: MainActivity) {
                             .then(if (i == current) Modifier.focusRequester(focus) else Modifier),
                         shape = ClickableSurfaceDefaults.shape(CircleShape),
                         colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
-                        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Palette.text), inset = 4.dp, shape = CircleShape)),
+                        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Palette.focus), inset = 4.dp, shape = CircleShape)),
                         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.1f),
                     ) { Avatar(p, i, 96.dp) }
                     Spacer(Modifier.height(16.dp))
                     Text(
-                        p.name, color = if (focused) Palette.text else Palette.sub, fontSize = 16.sp, maxLines = 2,
+                        p.name, color = if (focused) Palette.focus else Palette.sub, fontSize = 16.sp, maxLines = 2,
                         textAlign = TextAlign.Center, lineHeight = 19.sp,
                         fontWeight = if (focused) FontWeight.SemiBold else FontWeight.Normal,
                     )
@@ -130,8 +130,8 @@ fun PinPad(title: String, length: Int, accent: Color, onSubmit: (String) -> Bool
                 val sel = i == pos
                 Box(
                     Modifier.size(width = 64.dp, height = 80.dp).clip(RoundedCornerShape(14.dp))
-                        .background(if (sel) Palette.cardFocused else Palette.card)
-                        .border(2.dp, if (sel) accent else Color.Transparent, RoundedCornerShape(14.dp)),
+                        .background(if (sel) Palette.selected else Palette.card)
+                        .border(2.dp, if (sel) Palette.focus else Color.Transparent, RoundedCornerShape(14.dp)),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(if (sel) d.toString() else if (i < pos) "•" else "–", color = Palette.text, fontSize = 34.sp, fontWeight = FontWeight.Bold)

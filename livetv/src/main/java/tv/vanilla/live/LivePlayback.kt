@@ -15,6 +15,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
@@ -726,12 +727,13 @@ internal class LivePlayback(private val host: MainActivity) {
                     onClick = { showList.value = false; tune(i) },
                     modifier = Modifier.fillMaxWidth().then(if (i == selected) Modifier.focusRequester(focus) else Modifier),
                     shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                    colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Palette.cardFocused),
+                    colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Palette.selected),
+                    border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Palette.focus))),
                 ) {
                     Row(Modifier.padding(horizontal = 14.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                         if (look.channelNumbers) Text(c.number.ifBlank { "${i + 1}" }, color = Palette.sub, fontSize = 15.sp, modifier = Modifier.width(52.dp))
                         Column {
-                            Text(c.name, color = if (i == selected) parseColor(look.accent, Palette.live) else Color.White, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(c.name, color = if (i == selected) Palette.focus else Color.White, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             if (now != null) Text(now.title, color = Palette.sub, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         }
                     }

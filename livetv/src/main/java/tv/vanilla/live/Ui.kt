@@ -6,7 +6,7 @@ import androidx.compose.animation.Crossfade
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.ui.graphics.luminance
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -286,10 +286,10 @@ private fun TopBar(scene: SceneStyle?, tabs: List<Tab>, tab: Tab, accent: Color,
                 modifier = Modifier.padding(end = 8.dp).focusRequester(req.getValue(t)).onFocusChanged { if (it.isFocused) onTab(t) }.jump(down, null),
                 shape = ClickableSurfaceDefaults.shape(chip),
                 colors = ClickableSurfaceDefaults.colors(
-                    containerColor = if (selected) accent.copy(alpha = 0.16f) else Color.Transparent,
-                    focusedContainerColor = accent,
-                    contentColor = if (selected) Palette.text else Palette.sub,
-                    focusedContentColor = if (accent.luminance() > 0.18f) Color.Black else Color.White,
+                    containerColor = if (selected) Palette.selected else Color.Transparent,
+                    focusedContainerColor = Palette.focus,
+                    contentColor = if (selected) Palette.focus else Palette.sub,
+                    focusedContentColor = Palette.onFocus,
                 ),
                 scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
             ) {
@@ -304,7 +304,7 @@ private fun TopBar(scene: SceneStyle?, tabs: List<Tab>, tab: Tab, accent: Color,
             onClick = onProfile,
             modifier = Modifier.padding(end = 20.dp),
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
-            colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.text, contentColor = Palette.text, focusedContentColor = Palette.bg),
+            colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.focus, contentColor = Palette.text, focusedContentColor = Palette.onFocus),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
         ) {
             Row(Modifier.padding(start = 5.dp, end = 16.dp, top = 5.dp, bottom = 5.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -415,8 +415,8 @@ private fun Hero(g: Game, favs: Set<String>, accent: Color, compact: Boolean, mo
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(24.dp)),
         colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.card),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
-        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Palette.text))),
-        glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(accent.copy(alpha = 0.35f), 24.dp)),
+        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Palette.focus))),
+        glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(Palette.focus.copy(alpha = 0.35f), 24.dp)),
     ) {
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(lerp(awayC, Color.Black, 0.35f), lerp(Palette.bg, Color.Black, 0.2f), lerp(homeC, Color.Black, 0.35f)))))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000)))))
@@ -531,8 +531,8 @@ private fun GameCard(g: Game, favs: Set<String>, accent: Color, modifier: Modifi
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(18.dp)),
         colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.card),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.07f),
-        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Palette.text))),
-        glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(accent.copy(alpha = 0.3f), 16.dp)),
+        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Palette.focus))),
+        glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(Palette.focus.copy(alpha = 0.3f), 16.dp)),
     ) {
         Box(Modifier.fillMaxSize().background(Brush.linearGradient(if (board)
             listOf(Palette.cardFocused, Palette.card)
@@ -602,9 +602,9 @@ internal fun ChannelCard(a: MainActivity, ch: Channel, progs: List<Programme>?, 
         onLongClick = { if (preview) a.cellMenu.value = ch to now else a.channelAction(ch) },
         modifier = modifier.size(width = 250.dp, height = if (preview) 168.dp else 150.dp),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
-        colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.cardFocused),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.selected),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.07f),
-        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Palette.text))),
+        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Palette.focus))),
     ) {
         Column(Modifier.fillMaxSize()) {
             Box(Modifier.fillMaxWidth().height(78.dp).background(Color(0xFF1E2230)), contentAlignment = Alignment.Center) {
@@ -757,8 +757,8 @@ private fun LocalSportsBoard(a: MainActivity, c: LiveConfig?, accent: Color) {
             }, onLongClick = { if (ch in a.shownChannels.value) a.cellMenu.value = ch to p },
                 modifier = Modifier.fillMaxWidth().height(74.dp),
                 shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(16.dp)),
-                colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.text,
-                    contentColor = Palette.text, focusedContentColor = Palette.bg),
+                colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.focus,
+                    contentColor = Palette.text, focusedContentColor = Palette.onFocus),
                 scale = ClickableSurfaceDefaults.scale(focusedScale = 1.018f)) {
                 Row(Modifier.fillMaxSize().padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -780,11 +780,11 @@ private fun LocalSportsBoard(a: MainActivity, c: LiveConfig?, accent: Color) {
 @Composable
 private fun BoardAction(label: String, selected: Boolean, accent: Color, click: () -> Unit) {
     Surface(onClick = click, shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
-        colors = ClickableSurfaceDefaults.colors(containerColor = if (selected) accent else Palette.card,
-            focusedContainerColor = Palette.text, contentColor = if (selected) guideInk(accent) else Palette.text,
-            focusedContentColor = Palette.bg),
+        colors = ClickableSurfaceDefaults.colors(containerColor = if (selected) Palette.selected else Palette.card,
+            focusedContainerColor = Palette.focus, contentColor = if (selected) Palette.focus else Palette.text,
+            focusedContentColor = Palette.onFocus),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
-        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Palette.sub)))) {
+        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Palette.focus)))) {
         Text(label, fontSize = 14.sp, maxLines = 1, fontWeight = FontWeight.Medium,
             modifier = Modifier.padding(horizontal = 15.dp, vertical = 8.dp))
     }
@@ -849,6 +849,7 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
     var showLetters by rememberSaveable(selected) { mutableStateOf(false) }
     val expanded = letters.isNotEmpty() && showLetters
     // Highlighting a group chip loads its channels after a short pause, without pressing OK.
+    var focusedGroup by remember { mutableStateOf<String?>(null) }
     var hovered by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(hovered) { val h = hovered ?: return@LaunchedEffect; delay(400); group = h }
     val nowFocus = remember { FocusRequester() }
@@ -997,7 +998,7 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
                 Surface(
                     onClick = { a.mvPicker.value = true },
                     shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
-                    colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.text, contentColor = Palette.text, focusedContentColor = Palette.bg),
+                    colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.focus, contentColor = Palette.text, focusedContentColor = Palette.onFocus),
                     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
                 ) { Text("⊞  Multiview", fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), maxLines = 1) }
             }
@@ -1006,13 +1007,13 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
                 if (sel) DisposableEffect(Unit) { chipOn = true; onDispose { chipOn = false } }
                 Surface(
                     onClick = { hovered = null; group = g },
-                    modifier = (if (sel) Modifier.focusRequester(chipFocus) else Modifier).onFocusChanged { if (it.isFocused) hovered = g }
+                    modifier = (if (sel) Modifier.focusRequester(chipFocus) else Modifier).onFocusChanged { if (it.isFocused) { focusedGroup = g; hovered = g } else if (focusedGroup == g) focusedGroup = null }
                         .jump(if (selected == LOCALS_NATIONAL) netFocus else if (expanded) azFocus else if (rows.isNotEmpty()) nowFocus else null, null),
                     shape = ClickableSurfaceDefaults.shape(if (look.scene?.shape == "tile") RoundedCornerShape(8.dp) else RoundedCornerShape(50)),
                     colors = ClickableSurfaceDefaults.colors(
-                        containerColor = if (sel) accent else Palette.card,
-                        focusedContainerColor = Palette.text,
-                        contentColor = if (sel) guideInk(accent) else Palette.text, focusedContentColor = Palette.bg,
+                        containerColor = if (sel && focusedGroup == null) Palette.selected else Palette.card,
+                        focusedContainerColor = Palette.focus,
+                        contentColor = if (sel && focusedGroup == null) Palette.focus else Palette.text, focusedContentColor = Palette.onFocus,
                     ),
                     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
                 ) { Text(g, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), maxLines = 1) }
@@ -1104,8 +1105,8 @@ private fun <T> SubChips(values: List<T>, current: T, label: (T) -> String, acce
                     .onFocusChanged { if (it.isFocused) onPick(v) }.jump(down, up),
                 shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
                 colors = ClickableSurfaceDefaults.colors(
-                    containerColor = if (sel) accent else Palette.card, focusedContainerColor = Palette.text,
-                    contentColor = if (sel) guideInk(accent) else Palette.text, focusedContentColor = Palette.bg,
+                    containerColor = if (sel) Palette.selected else Palette.card, focusedContainerColor = Palette.focus,
+                    contentColor = if (sel) Palette.focus else Palette.text, focusedContentColor = Palette.onFocus,
                 ),
                 scale = ClickableSurfaceDefaults.scale(focusedScale = 1.05f),
             ) { Text(label(v), fontSize = 13.sp, modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), maxLines = 1) }
@@ -1148,7 +1149,11 @@ private fun GuideDetails(ch: Channel?, p: Programme?, schedule: List<Programme>,
     }
 }
 
-private fun guideInk(color: Color) = if (color.luminance() > .179f) Color.Black else Color.White
+@Composable
+internal fun mintButtonColors() = ButtonDefaults.colors(
+    containerColor = Palette.card, contentColor = Palette.text,
+    focusedContainerColor = Palette.focus, focusedContentColor = Palette.onFocus,
+)
 
 @Composable
 private fun GuideRow(
@@ -1191,7 +1196,7 @@ private fun GuideRow(
         ?: visible.lastOrNull()
     Row(Modifier.height((a.look.value.rowHeightDp + if (a.look.value.background == "gander slate" && a.look.value.rows > 0) 14 else 0).dp), verticalAlignment = Alignment.CenterVertically) {
         Row(
-            Modifier.width(chanW).fillMaxHeight().clip(RoundedCornerShape(9.dp)).background(if (highlighted) lerp(Palette.card,accent,.19f) else Palette.card).padding(horizontal = 8.dp),
+            Modifier.width(chanW).fillMaxHeight().clip(RoundedCornerShape(9.dp)).background(if (highlighted) Palette.selected else Palette.card).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (a.look.value.channelNumbers) Text(ch.number, color = Palette.sub, fontSize = 12.sp, maxLines = 1, modifier = Modifier.width(43.dp))
@@ -1231,14 +1236,14 @@ private fun GuideCell(title: String, sub: String, width: Dp, airing: Boolean, ac
         modifier = modifier.width(width.coerceAtLeast(8.dp)).fillMaxHeight().onFocusChanged { if (it.isFocused) onFocus() },
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
         colors = ClickableSurfaceDefaults.colors(
-            containerColor = if (airing) lerp(Palette.card, accent, 0.12f) else Palette.card,
-            focusedContainerColor = accent,
-            contentColor = Palette.text, focusedContentColor = if (accent.luminance() > 0.18f) Color.Black else Color.White,
+            containerColor = if (airing) lerp(Palette.card, Palette.focus, 0.09f) else Palette.card,
+            focusedContainerColor = Palette.focus,
+            contentColor = Palette.text, focusedContentColor = Palette.onFocus,
         ),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
     ) {
         Box(Modifier.fillMaxSize()) {
-            if (airing) Box(Modifier.width(3.dp).fillMaxHeight().background(accent))
+            if (airing) Box(Modifier.width(3.dp).fillMaxHeight().background(Palette.focus))
             if (elapsed != null && width >= 64.dp) {
                 val ink = LocalContentColor.current
                 Box(Modifier.align(Alignment.BottomStart).padding(horizontal = 10.dp).fillMaxWidth().height(3.dp).background(ink.copy(alpha = .15f))) {
@@ -1265,8 +1270,8 @@ private fun SetupScreen(a: MainActivity, accent: Color) {
         Text("Connect a Live TV source", color = Palette.text, fontSize = 30.sp)
         Text("Use your ChanMesh device login, or enter an M3U playlist and its optional XMLTV guide link.", color = Palette.sub, fontSize = 18.sp)
         Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            Button(modifier = Modifier.focusRequester(focus), onClick = { a.sourceForm.value = "xtream" }) { Text("Xtream Codes login") }
-            Button(onClick = { a.sourceForm.value = "m3u" }) { Text("M3U playlist") }
+            Button(colors = mintButtonColors(), modifier = Modifier.focusRequester(focus), onClick = { a.sourceForm.value = "xtream" }) { Text("Xtream Codes login") }
+            Button(colors = mintButtonColors(), onClick = { a.sourceForm.value = "m3u" }) { Text("M3U playlist") }
         }
     }
 }
@@ -1353,7 +1358,7 @@ private fun MenuDialog(title: String, sub: String, items: List<Pair<String, () -
                     onClick = act,
                     modifier = (if (i == 0) Modifier.focusRequester(first) else Modifier).fillMaxWidth().padding(top = 6.dp),
                     shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                    colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.text, contentColor = Palette.text, focusedContentColor = Palette.bg),
+                    colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.focus, contentColor = Palette.text, focusedContentColor = Palette.onFocus),
                     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
                 ) { Text(label, fontSize = 15.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp), maxLines = 1) }
             }
@@ -1427,8 +1432,8 @@ private fun RecRow(time: String, title: String, sub: String, badge: String?, acc
         onClick = onClick, onLongClick = onLong,
         modifier = Modifier.padding(horizontal = 48.dp).fillMaxWidth(0.75f),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-        colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.cardFocused, contentColor = Palette.text, focusedContentColor = Palette.text),
-        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Palette.text))),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.selected, contentColor = Palette.text, focusedContentColor = Palette.text),
+        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Palette.focus))),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
     ) {
         Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1464,14 +1469,15 @@ private fun SearchTab(a: MainActivity, accent: Color) {
         delay(250)
         value = withContext(Dispatchers.Default) { search(chans, guide, t, showAdult) }
     }
+    var fieldFocused by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
         BasicTextField(
             value = q, onValueChange = { q = it }, singleLine = true, readOnly = !editing,
-            textStyle = TextStyle(color = Palette.text, fontSize = 20.sp), cursorBrush = SolidColor(accent),
+            textStyle = TextStyle(color = Palette.text, fontSize = 20.sp), cursorBrush = SolidColor(Palette.focus),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { kb?.hide(); editing = false; fm.moveFocus(FocusDirection.Down) }),
             modifier = Modifier
-                .onFocusChanged { if (!it.isFocused) editing = false }
+                .onFocusChanged { fieldFocused = it.isFocused; if (!it.isFocused) editing = false }
                 .onPreviewKeyEvent { e ->
                     if (e.type != KeyEventType.KeyDown) false
                     else when (e.key) {
@@ -1485,7 +1491,7 @@ private fun SearchTab(a: MainActivity, accent: Color) {
                 }
                 .focusRequester(field)
                 .padding(horizontal = 48.dp).width(640.dp).clip(RoundedCornerShape(12.dp)).background(Palette.card)
-                .border(1.dp, accent.copy(alpha = 0.6f), RoundedCornerShape(12.dp)).padding(horizontal = 18.dp, vertical = 14.dp),
+                .border(if (fieldFocused) 2.dp else 1.dp, if (fieldFocused) Palette.focus else Palette.sub.copy(alpha = .4f), RoundedCornerShape(12.dp)).padding(horizontal = 18.dp, vertical = 14.dp),
             decorationBox = { inner ->
                 Box { if (q.isEmpty()) Text("Search channels and shows", color = Palette.sub, fontSize = 20.sp); inner() }
             },
@@ -1511,8 +1517,8 @@ private fun ShowRow(ch: Channel, p: Programme, accent: Color, number: String, on
         onClick = onClick, onLongClick = onLong,
         modifier = Modifier.padding(horizontal = 48.dp).fillMaxWidth(0.75f),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-        colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.cardFocused, contentColor = Palette.text, focusedContentColor = Palette.text),
-        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Palette.text))),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.selected, contentColor = Palette.text, focusedContentColor = Palette.text),
+        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Palette.focus))),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
     ) {
         Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1649,8 +1655,8 @@ private fun ColorPicker(title: String, opts: List<Triple<String, String, Brush>>
                     shape = ClickableSurfaceDefaults.shape(CircleShape),
                     colors = ClickableSurfaceDefaults.colors(containerColor = Color.Transparent, focusedContainerColor = Color.Transparent),
                     border = ClickableSurfaceDefaults.border(
-                        border = Border(BorderStroke(1.dp, Palette.sub.copy(alpha = if (k == current) 1f else 0.3f))),
-                        focusedBorder = Border(BorderStroke(3.dp, Color.White))),
+                        border = Border(BorderStroke(1.dp, if (k == current) Palette.focus else Palette.sub.copy(alpha = 0.3f))),
+                        focusedBorder = Border(BorderStroke(3.dp, Palette.focus))),
                     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.15f),
                 ) { Box(Modifier.fillMaxSize().background(b)) }
             }
@@ -1664,8 +1670,8 @@ private fun LookRow(label: String, value: String, accent: Color, modifier: Modif
         onClick = onClick,
         modifier = modifier.fillMaxWidth(0.6f),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(12.dp)),
-        colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.cardFocused, contentColor = Palette.text, focusedContentColor = Palette.text),
-        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, accent))),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.selected, contentColor = Palette.text, focusedContentColor = Palette.text),
+        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Palette.focus))),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
     ) {
         Row(Modifier.padding(horizontal = 20.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1689,7 +1695,7 @@ private fun VodSources(a: MainActivity, list: List<Pair<String, Xc>>, series: Bo
                 Surface(
                     onClick = { pick = n },
                     shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
-                    colors = ClickableSurfaceDefaults.colors(containerColor = if (n == i) accent.copy(alpha = 0.35f) else Palette.card, focusedContainerColor = Palette.text, contentColor = Palette.text, focusedContentColor = Palette.bg),
+                    colors = ClickableSurfaceDefaults.colors(containerColor = if (n == i) Palette.selected else Palette.card, focusedContainerColor = Palette.focus, contentColor = Palette.text, focusedContentColor = Palette.onFocus),
                     scale = ClickableSurfaceDefaults.scale(focusedScale = 1.04f),
                 ) { Text(name, fontSize = 13.sp, modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)) }
             }
@@ -1729,7 +1735,7 @@ private fun VodTab(a: MainActivity, xc: Xc, series: Boolean, accent: Color) {
                     onClick = { cat = c },
                     modifier = Modifier.fillMaxWidth().onFocusChanged { if (it.isFocused) cat = c },
                     shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                    colors = ClickableSurfaceDefaults.colors(containerColor = if (sel) Palette.card else Color.Transparent, focusedContainerColor = Palette.text, contentColor = if (sel) Palette.text else Palette.sub, focusedContentColor = Palette.bg),
+                    colors = ClickableSurfaceDefaults.colors(containerColor = if (sel) Palette.selected else Color.Transparent, focusedContainerColor = Palette.focus, contentColor = if (sel) Palette.focus else Palette.sub, focusedContentColor = Palette.onFocus),
                     scale = ClickableSurfaceDefaults.scale(focusedScale = 1f),
                 ) { Text(c.name, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)) }
             }
@@ -1764,8 +1770,8 @@ private fun PosterCard(title: String, poster: String, meta: String, accent: Colo
             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
             colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.card),
             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.08f),
-            border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Palette.text))),
-            glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(accent.copy(alpha = 0.3f), 12.dp)),
+            border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Palette.focus))),
+            glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(Palette.focus.copy(alpha = 0.3f), 12.dp)),
         ) {
             Text(title, color = Palette.sub, fontSize = 12.sp, maxLines = 4, modifier = Modifier.align(Alignment.Center).padding(8.dp))
             if (poster.isNotBlank()) AsyncImage(poster, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -1825,9 +1831,9 @@ private fun SeriesDetail(a: MainActivity, xc: Xc, s: VodItem, accent: Color, onB
                             onClick = { a.playVod(xc.episodeUrl(e.id, e.ext), e.title.ifBlank { "Episode ${e.num}" }, "${s.name} · S${e.season} E${e.num}", s.poster, key) },
                             modifier = Modifier.fillMaxWidth().then(if (i == 0) Modifier.focusRequester(first) else Modifier),
                             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                            colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.cardFocused),
+                            colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.selected),
                             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
-                            border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Palette.text))),
+                            border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Palette.focus))),
                         ) {
                             Column(Modifier.padding(horizontal = 14.dp, vertical = 9.dp)) {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1855,8 +1861,8 @@ private fun MultiviewCard(n: Int, accent: Color, onClick: () -> Unit) {
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(18.dp)),
         colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.card),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.07f),
-        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Palette.text))),
-        glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(accent.copy(alpha = 0.3f), 16.dp)),
+        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Palette.focus))),
+        glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(Palette.focus.copy(alpha = 0.3f), 16.dp)),
     ) {
         Column(Modifier.fillMaxSize().padding(16.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1941,7 +1947,7 @@ private fun StreamPicker(a: MainActivity, g: Game, accent: Color) {
                             },
                             modifier = Modifier.fillMaxWidth().height(76.dp).then(if (m == matches!!.first()) Modifier.focusRequester(first) else Modifier),
                             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
-                            colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.text, contentColor = Palette.text, focusedContentColor = Palette.bg),
+                            colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.focus, contentColor = Palette.text, focusedContentColor = Palette.onFocus),
                             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.025f),
                         ) {
                             Row(Modifier.fillMaxSize().padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1997,7 +2003,7 @@ private fun MultiviewPicker(a: MainActivity, accent: Color) {
                             onClick = { section = i },
                             modifier = Modifier.fillMaxWidth().height(38.dp).onFocusChanged { if (it.isFocused) section = i }.then(if (i == 0) Modifier.focusRequester(first) else Modifier),
                             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-                            colors = ClickableSurfaceDefaults.colors(containerColor = if (i == section) Palette.card else Color.Transparent, focusedContainerColor = Palette.text, contentColor = if (i == section) Palette.text else Palette.sub, focusedContentColor = Palette.bg),
+                            colors = ClickableSurfaceDefaults.colors(containerColor = if (i == section) Palette.selected else Color.Transparent, focusedContainerColor = Palette.focus, contentColor = if (i == section) Palette.focus else Palette.sub, focusedContentColor = Palette.onFocus),
                             scale = ClickableSurfaceDefaults.scale(focusedScale = 1.02f),
                         ) {
                             Row(Modifier.fillMaxSize().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -2041,7 +2047,7 @@ private fun PickButton(label: String, primary: Boolean, accent: Color, modifier:
         onClick = onClick,
         modifier = modifier.fillMaxWidth().height(44.dp),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
-        colors = ClickableSurfaceDefaults.colors(containerColor = if (primary) accent else Palette.card, focusedContainerColor = Palette.text, contentColor = Palette.text, focusedContentColor = Palette.bg),
+        colors = ClickableSurfaceDefaults.colors(containerColor = if (primary) Palette.selected else Palette.card, focusedContainerColor = Palette.focus, contentColor = Palette.text, focusedContentColor = Palette.onFocus),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.03f),
     ) { Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { Text(label, fontSize = 15.sp, fontWeight = FontWeight.SemiBold) } }
 }
@@ -2052,12 +2058,12 @@ private fun PickRow(label: String, sub: String?, n: Int, accent: Color, onClick:
         onClick = onClick,
         modifier = Modifier.fillMaxWidth().height(48.dp),
         shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(10.dp)),
-        colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.text, contentColor = Palette.text, focusedContentColor = Palette.bg),
+        colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.focus, contentColor = Palette.text, focusedContentColor = Palette.onFocus),
         scale = ClickableSurfaceDefaults.scale(focusedScale = 1.01f),
     ) {
         Row(Modifier.fillMaxSize().padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.size(24.dp).clip(CircleShape).background(if (n > 0) accent else Color(0x22FFFFFF)), contentAlignment = Alignment.Center) {
-                if (n > 0) Text("$n", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Box(Modifier.size(24.dp).clip(CircleShape).background(if (n > 0) Palette.focus else Color(0x22FFFFFF)), contentAlignment = Alignment.Center) {
+                if (n > 0) Text("$n", color = Palette.onFocus, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
             Spacer(Modifier.width(12.dp))
             Column {

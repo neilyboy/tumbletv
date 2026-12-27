@@ -134,7 +134,7 @@ fun SurfTab(a: MainActivity, c: LiveConfig?, accent: Color) {
                 }
             }
             .clip(RoundedCornerShape(28.dp))
-            .background(Brush.linearGradient(listOf(accent.copy(alpha = if (focused) 0.35f else 0.2f), Palette.card, Palette.bg))),
+            .background(Brush.linearGradient(listOf(Palette.focus.copy(alpha = if (focused) 0.35f else 0.2f), Palette.card, Palette.bg))),
     ) {
         Row(Modifier.fillMaxSize().padding(40.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(320.dp, 220.dp).clip(RoundedCornerShape(24.dp)).background(Color(0x22FFFFFF)), contentAlignment = Alignment.Center) {
