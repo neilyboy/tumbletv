@@ -114,8 +114,9 @@ private fun sortGames(list: List<Game>, favs: Set<String>): List<Game> {
 fun LiveApp(a: MainActivity) {
     val c = a.config.value
     val look = a.look.value
+    val slate = look.background == "gander slate"
     val accentHex = look.accent.ifBlank { c?.accent.orEmpty() }
-    val accent = parseColor(accentHex.takeUnless { look.accent.isBlank() && it.trim().removePrefix("#").equals("E5484D", ignoreCase = true) }.orEmpty(), Palette.live)
+    val accent = if (slate) Palette.live else parseColor(accentHex.takeUnless { look.accent.isBlank() && it.trim().removePrefix("#").equals("E5484D", ignoreCase = true) }.orEmpty(), Palette.live)
     var tab by rememberSaveable { mutableStateOf(Tab.Home) }
     val live = a.livePlayback
     val mode = live.presentation.mode
@@ -153,7 +154,7 @@ fun LiveApp(a: MainActivity) {
     val scene = look.scene
     val ground = Palette.bg
     Box(Modifier.fillMaxSize().background(remember(look.background, accent, ground) { backdrop(look, accent, ground) })) {
-        if (scene != null && !fullscreen) {
+        if (scene != null && !fullscreen && !(slate && keepsPreview(tab))) {
             val opacity = when (scene.tone) { "light" -> 0.46f; "color" -> 0.38f; else -> 0.22f }
             val filter = remember(scene.tone) {
                 if (scene.tone == "color") null else androidx.compose.ui.graphics.ColorFilter.colorMatrix(
@@ -175,6 +176,7 @@ fun LiveApp(a: MainActivity) {
         if (!fullscreen) Column(Modifier.fillMaxSize()) {
             val tabs = Tab.entries.filter { c?.vodSources?.isNotEmpty() == true || (it != Tab.Movies && it != Tab.Series) }
             TopBar(scene, tabs, tab, accent, a.profile.value, a.profileIndex(), tabReq, a.tabDown.value, { topFocused = it }, { a.cycleProfile() }, ::pickTab)
+            if (slate) Box(Modifier.fillMaxWidth().padding(horizontal = 48.dp).height(1.dp).background(Palette.cardFocused))
             val s = a.status.value
             if (s.isNotBlank()) Text(s, color = Palette.sub, fontSize = 16.sp, modifier = Modifier.padding(horizontal = 48.dp, vertical = 4.dp))
             if (preview) Box(Modifier.fillMaxWidth().height(158.dp).onGloballyPositioned {
@@ -274,7 +276,7 @@ private fun TopBar(scene: SceneStyle?, tabs: List<Tab>, tab: Tab, accent: Color,
             listOf(12, 21, 15).forEach { h -> Box(Modifier.width(4.dp).height(h.dp).clip(CircleShape).background(accent)) }
         }
         Spacer(Modifier.width(10.dp))
-        if (scene == null) Text(stringResource(R.string.app_name), color = Palette.text, fontSize = 20.sp, fontWeight = FontWeight.Black, maxLines = 1)
+        Text(stringResource(R.string.app_name), color = Palette.text, fontSize = 20.sp, fontWeight = FontWeight.Black, maxLines = 1)
         Spacer(Modifier.width(16.dp))
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).onFocusChanged { onFocusIn(it.hasFocus) }.focusRestorer { req.getValue(tab) }.focusGroup()) {
         tabs.forEach { t ->
@@ -520,7 +522,7 @@ private fun GameCard(g: Game, favs: Set<String>, accent: Color, modifier: Modifi
     Surface(
         onClick = onClick,
         onLongClick = onLong,
-        modifier = modifier.size(width = 330.dp, height = 176.dp).onPreviewKeyEvent { ev ->
+        modifier = modifier.size(width = if (board) 390.dp else 330.dp, height = if (board) 204.dp else 176.dp).onPreviewKeyEvent { ev ->
             if (onLong == null || (ev.key != Key.DirectionCenter && ev.key != Key.Enter && ev.key != Key.NumPadEnter)) false
             else if (ev.type == KeyEventType.KeyDown && ev.nativeKeyEvent.repeatCount == 1) { longOk = true; onLong(); true }
             else if (ev.type == KeyEventType.KeyUp && longOk) { longOk = false; true }
@@ -533,9 +535,9 @@ private fun GameCard(g: Game, favs: Set<String>, accent: Color, modifier: Modifi
         glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(accent.copy(alpha = 0.3f), 16.dp)),
     ) {
         Box(Modifier.fillMaxSize().background(Brush.linearGradient(if (board)
-            listOf(lerp(Palette.card, awayC, .18f), Palette.card, lerp(Palette.card, homeC, .24f))
+            listOf(Palette.cardFocused, Palette.card)
             else listOf(lerp(awayC, Color.Black, 0.45f), lerp(homeC, Color.Black, 0.45f)))))
-        Box(Modifier.fillMaxSize().background(Color(0x40000000)))
+        Box(Modifier.fillMaxSize().background(if (board) Color.Transparent else Color(0x40000000)))
         Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(LEAGUE_LABELS[g.league] ?: g.league.uppercase(), color = Palette.text.copy(alpha = 0.8f), fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
@@ -669,9 +671,9 @@ private fun SportsTab(a: MainActivity, c: LiveConfig?, accent: Color) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 48.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             Column(Modifier.weight(1f)) {
-                Text("Game day", color = Palette.text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                Text("Game day", color = Palette.text, fontSize = 36.sp, fontWeight = FontWeight.Bold)
                 Text(listOfNotNull("$live live", guideNotice(a.guideLoading.value, a.epg.value.isEmpty()), next?.let { "Next   ${it.away.abbr} at ${it.home.abbr}   ${fmtKickoff(it.start)}" }).joinToString("    /    "),
-                    fontSize = 14.sp, color = Palette.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    fontSize = 17.sp, color = Palette.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
             BoardAction(if (blind) "Show scores" else "Hide scores", blind, accent) {
                 if (lane == GameLane.Close) lane = GameLane.Live
@@ -958,7 +960,19 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
     }
 
     Column(Modifier.fillMaxSize()) {
+        val previewChannel = focusedProg?.first ?: rows.firstOrNull()
+        val schedule = previewChannel?.let { guide[it.tvgId] }.orEmpty()
+        val selection = focusedProg?.second
+        val previewProgramme = remember(schedule, guideTime, windowStart, windowMs, selection) {
+            selection?.let { old -> schedule.firstOrNull { it.start == old.start && it.stop > windowStart && it.start < windowStart + windowMs } }
+                ?:
+            schedule.firstOrNull { it.start <= guideTime && it.stop > guideTime && it.stop > windowStart && it.start < windowStart + windowMs }
+                ?: schedule.firstOrNull { it.stop > windowStart && it.start < windowStart + windowMs }
+        }
+        if (spotlight == null) GuideDetails(previewChannel, previewProgramme, schedule, guideTime, accent)
+        else SideEffect { spotlight.value = GuideSpotlight(previewChannel, previewProgramme, schedule, guideTime) }
         LazyRow(modifier = if (selected == LOCALS_NATIONAL || expanded) Modifier else downToNow, contentPadding = PaddingValues(horizontal = 48.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            item("grid:title") { Text(if (favoritesOnly) "Favorites" else "Classic grid", fontSize = 21.sp, fontWeight = FontWeight.SemiBold, color = Palette.text, modifier = Modifier.padding(end = 14.dp, top = 4.dp)) }
             item("clock:now") { BoardAction("Now", offset == 0L, accent) {
                 offset = 0L
                 guideTime = System.currentTimeMillis()
@@ -1008,19 +1022,7 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
         if (selected == LOCALS_NATIONAL) {
             SubChips(listOf<String?>(null) + networks, locNet, { it ?: "All networks" }, accent, Modifier, down = stateFocus, first = netFocus, up = chipUp) { locNet = it }
             SubChips(listOf<String?>(null) + states, locState, { it ?: "All states" }, accent, downToNow, nowFocus.takeIf { rows.isNotEmpty() }, first = stateFocus) { locState = it }
-        }
-        val previewChannel = focusedProg?.first ?: rows.firstOrNull()
-        val schedule = previewChannel?.let { guide[it.tvgId] }.orEmpty()
-        val selection = focusedProg?.second
-        val previewProgramme = remember(schedule, guideTime, windowStart, windowMs, selection) {
-            selection?.let { old -> schedule.firstOrNull { it.start == old.start && it.stop > windowStart && it.start < windowStart + windowMs } }
-                ?:
-            schedule.firstOrNull { it.start <= guideTime && it.stop > guideTime && it.stop > windowStart && it.start < windowStart + windowMs }
-                ?: schedule.firstOrNull { it.stop > windowStart && it.start < windowStart + windowMs }
-        }
-        if (spotlight == null) GuideDetails(previewChannel, previewProgramme, schedule, guideTime, accent)
-        else SideEffect { spotlight.value = GuideSpotlight(previewChannel, previewProgramme, schedule, guideTime) }
-        BoxWithConstraints(Modifier.fillMaxSize().padding(start = 48.dp, end = 24.dp).onFocusChanged { gridFocused = it.hasFocus }) {
+        BoxWithConstraints(Modifier.fillMaxSize().padding(top = 12.dp, start = 48.dp, end = 24.dp).onFocusChanged { gridFocused = it.hasFocus }) {
             val chanW = (maxWidth * (if (look.guideLogos) .29f else .23f)).coerceIn(164.dp, if (look.guideLogos) 260.dp else 210.dp)
             val gridW = maxWidth - chanW - 8.dp
             val dpPerMs = gridW / windowMs.toFloat()
@@ -1114,7 +1116,7 @@ private fun <T> SubChips(values: List<T>, current: T, label: (T) -> String, acce
 private fun GuideDetails(ch: Channel?, p: Programme?, schedule: List<Programme>, now: Long, accent: Color) {
     val next = remember(schedule,p) { followingProgramme(schedule,p) }
     val left = guideMinutesLeft(p,now)
-    Row(Modifier.fillMaxWidth().height(90.dp).padding(start = 48.dp, end = 24.dp, top = 9.dp, bottom = 8.dp),
+    Row(Modifier.fillMaxWidth().height(120.dp).padding(start = 48.dp, end = 24.dp, top = 9.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(listOfNotNull(when {
@@ -1123,10 +1125,10 @@ private fun GuideDetails(ch: Channel?, p: Programme?, schedule: List<Programme>,
                 p.start > now -> "UPCOMING"
                 else -> "EARLIER"
             }, ch?.name, p?.let { "${fmtTime(it.start)} – ${fmtTime(it.stop)}" }, left?.let { "$it min left" }).joinToString("   ·   "),
-                color = Palette.sub, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(p?.title ?: ch?.name ?: "No channels in this filter", color = Palette.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                color = Palette.sub, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(p?.title ?: ch?.name ?: "No channels in this filter", color = Palette.text, fontSize = 28.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(p?.desc?.takeIf { it.isNotBlank() && it.trim() != p.title.trim() } ?: if (ch == null) "Choose a different group or filter." else "OK to preview   ·   Hold OK for options",
-                color = Palette.sub, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                color = Palette.sub, fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             guideFraction(p, now)?.let { fraction ->
                 Box(Modifier.fillMaxWidth().height(3.dp).background(Palette.sub.copy(alpha = .22f))) {
                     Box(Modifier.fillMaxWidth(fraction).fillMaxHeight().background(accent))
@@ -1135,11 +1137,11 @@ private fun GuideDetails(ch: Channel?, p: Programme?, schedule: List<Programme>,
         }
         if (next != null) {
             Spacer(Modifier.width(20.dp))
-            Box(Modifier.width(2.dp).height(48.dp).background(accent.copy(alpha = .75f)))
-            Column(Modifier.fillMaxWidth(.28f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Box(Modifier.width(2.dp).height(74.dp).background(accent.copy(alpha = .75f)))
+            Column(Modifier.fillMaxWidth(.32f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 val countdown = nextCountdown(p, next, now)
-                Text("UP NEXT   ${fmtTime(next.start)}" + (countdown?.let { "   ·   $it" } ?: ""), fontSize = 12.sp, color = Palette.sub, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text(if (next.title == p?.title) "Same series" else next.title, color = Palette.text, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text("UP NEXT   ${fmtTime(next.start)}" + (countdown?.let { "   ·   $it" } ?: ""), fontSize = 15.sp, color = Palette.sub, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (next.title == p?.title) "Same series" else next.title, color = Palette.text, fontSize = 20.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }
@@ -1186,7 +1188,7 @@ private fun GuideRow(
     val anchorTarget = visible.firstOrNull { it.start <= focusAnchor && it.stop > focusAnchor }
         ?: visible.firstOrNull { it.stop > focusAnchor }
         ?: visible.lastOrNull()
-    Row(Modifier.height(a.look.value.rowHeightDp.dp), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.height((a.look.value.rowHeightDp + if (a.look.value.background == "gander slate" && a.look.value.rows > 0) 14 else 0).dp), verticalAlignment = Alignment.CenterVertically) {
         Row(
             Modifier.width(chanW).fillMaxHeight().clip(RoundedCornerShape(9.dp)).background(if (highlighted) lerp(Palette.card,accent,.19f) else Palette.card).padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -1243,10 +1245,10 @@ private fun GuideCell(title: String, sub: String, width: Dp, airing: Boolean, ac
                 }
             }
             Column(Modifier.padding(horizontal = 10.dp, vertical = 8.dp)) {
-                Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(title, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 val secondary = LocalContentColor.current.copy(alpha = 0.65f)
                 if (archived) PastProgrammeLabel(sub, secondary)
-                else if (sub.isNotBlank()) Text(sub, fontSize = 12.sp, maxLines = 1, color = secondary)
+                else if (sub.isNotBlank()) Text(sub, fontSize = 13.sp, maxLines = 1, color = secondary)
             }
         }
     }
