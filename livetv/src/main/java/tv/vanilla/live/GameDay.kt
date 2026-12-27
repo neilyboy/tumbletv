@@ -1,5 +1,13 @@
 package tv.vanilla.live
 
+internal fun Channel.tileKey(): String = if (sourceRequest() == null) url else
+    url.substringBefore('?').removeSuffix(".ts").removeSuffix(".m3u8")
+
+internal fun tileRetryDelay(status: Int?, used: Int): Long? {
+    if (status != null || used !in 0..1) return null
+    return if (used == 0) 4_000L else 12_000L
+}
+
 internal enum class GameLane(val label: String) {
     All("All games"), Live("Live"), Teams("My teams"), Close("Close games"),
     Upcoming("Upcoming"), Alerts("Reminders"), Finals("Finals")

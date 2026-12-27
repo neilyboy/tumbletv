@@ -4,6 +4,19 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GameDayTest {
+    @Test fun multiviewDoesNotHammerBusyRelays() {
+        for (code in listOf(401,403,404,409,429,500,503)) assertNull(tileRetryDelay(code, 0))
+        assertEquals(4000L, tileRetryDelay(null, 0))
+        assertEquals(12000L, tileRetryDelay(null, 1))
+        assertNull(tileRetryDelay(null, 2))
+    }
+
+    @Test fun managedPinsShareATileButStandaloneQueriesRemainDistinct() {
+        val a = Channel(0, "Fixture", "1", "chanmesh.1", "", "Lab", "http://example.invalid/live/test/demo/1.ts?source=a")
+        val b = a.copy(url = a.url.substringBefore('?') + "?source=b")
+        assertEquals(a.tileKey(), b.tileKey())
+        assertNotEquals(a.copy(tvgId = "other").tileKey(), b.copy(tvgId = "other").tileKey())
+    }
     private val home = Team("H", "Home", "Home", "", "", "14")
     private val away = Team("A", "Away", "Away", "", "", "6")
     private val game = Game("nfl", "1", "Fixture", "in", "", 0, away, home, emptyList())

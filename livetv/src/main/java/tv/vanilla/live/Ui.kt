@@ -1839,10 +1839,10 @@ private fun MultiviewPicker(a: MainActivity, accent: Color) {
     Box(Modifier.fillMaxSize().background(Palette.bg.copy(alpha = 0.97f))) {
         Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 28.dp)) {
             Text("Multiview", color = Palette.text, fontSize = 26.sp, fontWeight = FontWeight.Bold)
-            Text("Pick 2 to 4 channels. Each one uses one of your provider streams.", color = Palette.sub, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp, bottom = 14.dp))
+            Text("Choose 2–4 distinct channels. Each may need a connection. ChanMesh can share a channel already playing.", color = Palette.sub, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp, bottom = 14.dp))
             Row(Modifier.fillMaxSize()) {
                 LazyColumn(Modifier.width(240.dp), verticalArrangement = Arrangement.spacedBy(4.dp), contentPadding = PaddingValues(bottom = 40.dp)) {
-                    items(sections.size, key = { sections[it].first }) { i ->
+                    items(sections.size, key = { "$it:${sections[it].first}" }) { i ->
                         val (name, list) = sections[i]
                         Surface(
                             onClick = { section = i },
@@ -1865,7 +1865,7 @@ private fun MultiviewPicker(a: MainActivity, accent: Color) {
                     }
                     items(opts.size, key = { "$section-${opts[it].first.index}" }) { i ->
                         val o = opts[i]
-                        val n = picked.indexOfFirst { it.first.index == o.first.index }
+                        val n = picked.indexOfFirst { it.first.tileKey() == o.first.tileKey() }
                         val onNow = guide[o.first.tvgId]?.firstOrNull { now in it.start until it.stop }?.title
                         PickRow(o.second, onNow, n + 1, accent) {
                             if (n >= 0) picked.removeAt(n) else if (picked.size < MultiviewActivity.MAX) picked += o

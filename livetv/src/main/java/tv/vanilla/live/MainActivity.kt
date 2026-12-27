@@ -645,6 +645,11 @@ class MainActivity : ComponentActivity() {
 
     /** Up to 4 channels side by side; each uses one provider stream. */
     fun startMultiview(picks: List<Pair<Channel, String>>) {
+        if (picks.size > MultiviewActivity.MAX || picks.distinctBy { it.first.tileKey() }.size != picks.size ||
+            picks.any { Repo.channels.getOrNull(it.first.index) != it.first || it.first !in shownChannels.value }) {
+            Toast.makeText(this, "Choose different channels from the current lineup", Toast.LENGTH_SHORT).show()
+            return
+        }
         if (!showAdult && picks.any { isAdultGroup(it.first.group) }) return
         if (picks.size < 2) { Toast.makeText(this, "Pick at least 2 channels", Toast.LENGTH_SHORT).show(); return }
         mvPicker.value = false
@@ -652,6 +657,8 @@ class MainActivity : ComponentActivity() {
         multiviewResult.launch(
             Intent(this, MultiviewActivity::class.java)
                 .putExtra("indices", picks.map { it.first.index }.toIntArray())
+                .putExtra("accent", look.value.accent)
+                .putExtra("square", look.value.scene?.shape == "tile")
                 .putExtra("labels", picks.map { it.second }.toTypedArray())
                 .putExtra("profile", profile.value.name)
                 .putExtra("kids", profile.value.kids)
