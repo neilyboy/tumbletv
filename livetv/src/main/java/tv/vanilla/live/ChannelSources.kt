@@ -139,6 +139,8 @@ internal fun playbackPolicyMessage(error: androidx.media3.common.PlaybackExcepti
     val status = generateSequence<Throwable>(error) { it.cause }
         .filterIsInstance<androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException>().firstOrNull()?.responseCode
     return when (status) {
+        401, 403 -> "Access denied. Check this channel’s permissions."
+        503 -> "Service busy. Try again later."
         429 -> "Device stream limit reached. Stop another stream and try again."
         409 -> "Channel is already shared. Use automatic playback or wait until it stops."
         else -> null

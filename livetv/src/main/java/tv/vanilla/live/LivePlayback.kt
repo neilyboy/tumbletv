@@ -120,7 +120,7 @@ internal class LivePlayback(private val host: MainActivity) {
     private val audioRecovery = LiveAudioRecovery()
     private val cushion = LiveCushion()
     private var gameBackupJob: Job? = null
-    private var gameBackups = ArrayDeque<String>()
+    private var gameBackups = ArrayDeque<GameStreamCandidate>()
     private var audioDecoder: String? = null
     private val playedOnce = mutableStateOf(false)
     private val recovery = Handler(Looper.getMainLooper())
@@ -173,8 +173,10 @@ internal class LivePlayback(private val host: MainActivity) {
         } else {
             retries.cancelPending()
             struggle.reconnected(SystemClock.elapsedRealtime())
-            recovering = true
-            reconnectStream()
+            if ((playedOnce.value && retries.attempt < 2) || !tryGameBackup()) {
+                recovering = true
+                reconnectStream()
+            }
         }
     }
     private val stallCheck = object : Runnable {
@@ -182,7 +184,8 @@ internal class LivePlayback(private val host: MainActivity) {
             if (!canCheckStall()) return
             val ready = player.playbackState == Player.STATE_READY
             val mark = progress()
-            if (stallWatchdog.sample(SystemClock.elapsedRealtime(), ready, mark.position, mark.frames)) {
+            val gameStart = !playedOnce.value && gameBackups.any { it.confirmedUntil > System.currentTimeMillis() }
+            if (stallWatchdog.sample(SystemClock.elapsedRealtime(), ready, mark.position, mark.frames, gameStart)) {
                 scheduleReconnect("This channel isn't responding. Try another.", mark)
             } else {
                 recovery.postDelayed(this, 1_000L)
@@ -217,22 +220,27 @@ internal class LivePlayback(private val host: MainActivity) {
         val delayMs = retries.schedule()
         if (delayMs == null) {
             Log.i("TumbleHealth", "retry_limit")
-            if (tryGameBackup()) return
             error.value = message
             return
         }
         stalledAt = mark
-        error.value = if (mark != null) "Waiting for video…" else "Reconnecting · attempt ${retries.attempt} of 3"
+        error.value = when {
+            !playedOnce.value && gameBackups.isNotEmpty() -> "Checking another broadcast…"
+            mark != null -> "Waiting for video…"
+            else -> "Reconnecting · attempt ${retries.attempt} of 3"
+        }
         recovery.postDelayed(reconnect, delayMs)
     }
 
     private fun tryGameBackup(): Boolean {
         while (gameBackups.isNotEmpty()) {
-            val url = gameBackups.removeFirst()
-            val target = Repo.channels.indexOfFirst { it.url == url && allowed(it) }
-            if (target < 0 || url == channel?.url) continue
+            val candidate = gameBackups.removeFirst()
+            if (candidate.confirmedUntil <= System.currentTimeMillis()) continue
+            val target = Repo.channels.indexOfFirst { it == candidate.channel && allowed(it) }
+            if (target < 0 || candidate.channel.url == channel?.url || candidate.channel !in host.shownChannels.value) continue
+            Log.i("TumbleHealth", "game_alternate")
             tune(target, gameFailover = true)
-            error.value = "Feed lost · switched to ${channel?.name}"
+            error.value = "Trying ${channel?.name}"
             return true
         }
         return false
@@ -401,7 +409,9 @@ internal class LivePlayback(private val host: MainActivity) {
             gameBackupJob?.cancel()
             gameBackups.clear()
             gameBackupJob = lifecycleScope.launch {
-                gameBackups = ArrayDeque(host.gameStreamCandidates(game).map { it.channel.url }.distinct().filterNot { it == ch.url })
+                val matches = host.gameStreamCandidates(game)
+                if (liveUrl == ch.url && game.state == "in")
+                    gameBackups = ArrayDeque(gameAlternates(ch, matches, System.currentTimeMillis()))
             }
         }
     }
@@ -425,7 +435,7 @@ internal class LivePlayback(private val host: MainActivity) {
         relistJob?.cancel()
         relistJob = null
         relisted = false
-        retries.reset()
+        if (!gameFailover) retries.reset()
         recovering = false
         freshDecoderJoin = false
         audioRecovery.reset()
@@ -751,7 +761,7 @@ internal class LiveStallWatchdog {
     private var videoProgressAt = 0L
     private var started = false
 
-    fun sample(now: Long, ready: Boolean, currentPosition: Long, renderedFrames: Int?): Boolean {
+    fun sample(now: Long, ready: Boolean, currentPosition: Long, renderedFrames: Int?, gameStart: Boolean = false): Boolean {
         val firstReady = ready && !started
         if (ready) started = true
         val previousPosition = position
@@ -759,7 +769,7 @@ internal class LiveStallWatchdog {
         if (firstReady || renderedFrames != videoFrames) videoProgressAt = now
         position = currentPosition
         videoFrames = renderedFrames
-        val timeout = if (started) 10_000L else 20_000L
+        val timeout = if (started) 10_000L else if (gameStart) 8_000L else 20_000L
         return now - positionProgressAt >= timeout || (renderedFrames != null && now - videoProgressAt >= timeout)
     }
 

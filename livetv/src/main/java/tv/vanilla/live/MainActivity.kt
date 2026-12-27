@@ -687,9 +687,10 @@ class MainActivity : ComponentActivity() {
 
     fun playGame(g: Game) {
         lifecycleScope.launch {
-            val ch = gameStreamCandidates(g).firstOrNull()?.channel
-            if (ch != null) play(ch, game = g)
-            else Toast.makeText(this@MainActivity, "No channel found for ${g.networks.joinToString().ifBlank { g.name }}", Toast.LENGTH_LONG).show()
+            val best = gameStreamCandidates(g).firstOrNull()
+            if (best != null && best.confirmedUntil > System.currentTimeMillis() && best.channel in shownChannels.value)
+                play(best.channel, game = g)
+            else streamPickerGame.value = g
         }
     }
 

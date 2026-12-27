@@ -664,7 +664,7 @@ private fun SportsTab(a: MainActivity, c: LiveConfig?, accent: Color) {
                             list, favs, accent, a, blind = blind, board = true) { game ->
                             when (game.state) {
                                 "pre" -> a.toggleReminder(game)
-                                else -> a.streamPickerGame.value = game
+                                else -> a.playGame(game)
                             }
                         }
                     }
@@ -1849,7 +1849,7 @@ private fun StreamPicker(a: MainActivity, g: Game, accent: Color) {
                     items(matches!!, key = { it.channel.index }) { m ->
                         val nowNext = nowNext(guide[m.channel.tvgId])
                         Surface(
-                            onClick = { a.streamPickerGame.value = null; a.play(m.channel) },
+                            onClick = { a.streamPickerGame.value = null; if (m.channel in a.shownChannels.value) a.play(m.channel, game = g) },
                             modifier = Modifier.fillMaxWidth().height(76.dp).then(if (m == matches!!.first()) Modifier.focusRequester(first) else Modifier),
                             shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(14.dp)),
                             colors = ClickableSurfaceDefaults.colors(containerColor = Palette.card, focusedContainerColor = Palette.text, contentColor = Palette.text, focusedContentColor = Palette.bg),

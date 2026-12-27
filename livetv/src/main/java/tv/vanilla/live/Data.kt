@@ -445,7 +445,8 @@ fun fetchTeamSchedules(leagues: List<String>, teams: Set<String>): org.json.JSON
     return org.json.JSONArray(out.sortedBy { it.optJSONArray("next")?.optJSONObject(0)?.optLong("start") ?: Long.MAX_VALUE })
 }
 
-private fun norm(s: String) = s.lowercase().replace("+", " plus ").replace(Regex("[^a-z0-9]+"), " ").trim()
+private val nonWord = Regex("[^a-z0-9]+")
+private fun norm(s: String) = s.lowercase().replace("+", " plus ").replace(nonWord, " ").trim()
 
 private fun containsToken(haystack: String, needle: String): Boolean {
     val h = " ${norm(haystack)} "
@@ -472,7 +473,15 @@ private val MARKETS = mapOf("new england" to "boston", "carolina" to "charlotte"
 
 private fun market(t: Team) = norm(t.name).removeSuffix(norm(t.shortName)).trim().let { MARKETS[it] ?: it }
 
-data class GameStreamCandidate(val channel: Channel, val score: Int, val reason: String)
+data class GameStreamCandidate(val channel: Channel, val score: Int, val reason: String,
+                               val confirmedUntil: Long = 0L)
+
+internal fun gameAlternates(chosen: Channel, candidates: List<GameStreamCandidate>, now: Long) =
+    candidates.asSequence().filter { it.confirmedUntil > now && it.channel.tileKey() != chosen.tileKey() }
+        .distinctBy { it.channel.tileKey() }.take(2).toList()
+
+private val nonLiveGame = Regex("""\b(replay|encore|highlights?|recap|preview|pregame|postgame|condensed|classic|re-air)\b""", RegexOption.IGNORE_CASE)
+private val matchSeparator = Regex("""\s(?:at|vs\.?|versus|@|v\.?)\s""", RegexOption.IGNORE_CASE)
 
 /** Heavy on big lineups (tens of thousands of channels): call off the main thread. */
 fun findChannelsForGame(game: Game, channels: List<Channel>, epg: Map<String, List<Programme>>, aliases: Map<String, List<String>>): List<GameStreamCandidate> {
@@ -480,18 +489,37 @@ fun findChannelsForGame(game: Game, channels: List<Channel>, epg: Map<String, Li
     val names = normalizedNames(channels)
     val teamsA = listOf(game.away.shortName, game.away.name).map(::norm).filter { it.isNotBlank() }
     val teamsH = listOf(game.home.shortName, game.home.name).map(::norm).filter { it.isNotBlank() }
-    // Cheap substring check on the nickname ("49ers") before the regex normalising, which is slow across 30k+ guides.
-    val keyA = norm(game.away.shortName).substringAfterLast(' ')
-    val keyH = norm(game.home.shortName).substringAfterLast(' ')
-    fun airs(ch: Channel) = epg[ch.tvgId]?.any { pr ->
-        pr.start <= now + 30 * 60_000 && pr.stop > now && run {
-            val raw = (pr.title + " " + pr.desc).lowercase()
-            (keyA.isEmpty() || raw.contains(keyA)) && (keyH.isEmpty() || raw.contains(keyH)) && run {
-                val h = " ${norm(raw)} "
-                teamsA.any { h.contains(" $it ") } && teamsH.any { h.contains(" $it ") }
+    val abbrA = norm(game.away.abbr)
+    val abbrH = norm(game.home.abbr)
+    val cuesA = (teamsA.map { it.substringAfterLast(' ') } + abbrA).filter { it.length >= 2 }
+    val cuesH = (teamsH.map { it.substringAfterLast(' ') } + abbrH).filter { it.length >= 2 }
+    fun matchup(raw: String): Boolean {
+        val lower = raw.lowercase()
+        if (cuesA.none { it in lower } || cuesH.none { it in lower }) return false
+        val h = " ${norm(lower)} "
+        if (teamsA.any { " $it " in h } && teamsH.any { " $it " in h }) return true
+        return abbrA.length >= 2 && abbrH.length >= 2 && abbrA != abbrH &&
+            (" $abbrA at $abbrH " in h || " $abbrA vs $abbrH " in h ||
+                " $abbrH vs $abbrA " in h || " $abbrH at $abbrA " in h ||
+                (raw.contains('@') && " $abbrA $abbrH " in h))
+    }
+    val current = LongArray(channels.size)
+    val upcoming = BooleanArray(channels.size)
+    val named = BooleanArray(channels.size)
+    val replay = BooleanArray(channels.size)
+    for ((i, ch) in channels.withIndex()) {
+        if (ch.idleEventSlot) continue
+        named[i] = matchup(ch.name) && !nonLiveGame.containsMatchIn(ch.name)
+        for (pr in epg[ch.tvgId].orEmpty()) {
+            if (pr.stop <= now || pr.start > now + 30 * 60_000 || pr.stop <= pr.start) continue
+            if (game.state == "in" && nonLiveGame.containsMatchIn(pr.title)) {
+                if (pr.start <= now) replay[i] = true
+                continue
             }
+            if (!matchup(pr.title) && (matchSeparator.containsMatchIn(pr.title) || !matchup(pr.desc))) continue
+            if (pr.start <= now) current[i] = pr.stop else upcoming[i] = true
         }
-    } == true
+    }
     fun tok(i: Int, n: String) = n.isNotEmpty() && " ${names[i]} ".contains(" $n ")
     val versus = Regex("""\b(vs\.?|versus)\b""", RegexOption.IGNORE_CASE)
     val atMatch = Regex("""\bat\s+(?!(?:\d{1,2}:\d{2}|\d{1,2}\s*[ap]\.?m\.?|\d{1,2}\.(?=\s*$)|\d{1,2}(?=\s|$)|noon\b|midnight\b))[A-Z0-9][A-Za-z0-9.&'-]*""", RegexOption.IGNORE_CASE)
@@ -501,23 +529,26 @@ fun findChannelsForGame(game: Game, channels: List<Channel>, epg: Map<String, Li
         val h = " ${norm(text)} "
         val awayHit = teamsA.any { h.contains(" $it ") }
         val homeHit = teamsH.any { h.contains(" $it ") }
-        if (awayHit || homeHit) return false
-        return versus.containsMatchIn(text) || atMatch.containsMatchIn(text)
+        if (awayHit && homeHit) return false
+        return versus.containsMatchIn(p.title) || atMatch.containsMatchIn(p.title) || " @ " in p.title
     }
-    val airing = BooleanArray(channels.size) { !channels[it].idleEventSlot && airs(channels[it]) }
-    val eligible = BooleanArray(channels.size) { !channels[it].idleEventSlot && (airing[it] || !guideConflict(channels[it])) }
+    val eligible = BooleanArray(channels.size) { !channels[it].idleEventSlot && !replay[it] && !guideConflict(channels[it]) }
     // Streaming-only networks ("ESPN+", "Peacock") would otherwise match the linear channel of a similar name.
     val linear = game.networks.filter { !it.trim().endsWith("+") }.flatMap { listOf(it) + (aliases[it] ?: emptyList()) }.map(::norm).toSet()
     val out = LinkedHashMap<Int, GameStreamCandidate>()
     fun add(i: Int, score: Int, reason: String) {
         val ch = channels[i]
         val prev = out[ch.index]
-        if (prev == null || score > prev.score) out[ch.index] = GameStreamCandidate(ch, score, reason)
+        if (prev == null || score > prev.score) out[ch.index] = GameStreamCandidate(ch, score, reason, current[i])
     }
-    channels.indices.forEach { if (airing[it] && names[it] in linear) add(it, 120, "network + guide") }
-    channels.indices.forEach { if (airing[it]) add(it, 90, "guide matchup") }
+    channels.indices.forEach { if (current[it] > now && names[it] in linear) add(it, 140, "network + guide") }
+    channels.indices.forEach { if (current[it] > now) add(it, 130, "guide matchup") }
     if (game.state != "post") {
-        channels.indices.forEach { if (eligible[it] && names[it] in linear) add(it, 100, "network") }
+        channels.indices.forEach {
+            if (eligible[it] && named[it]) add(it, 110, "event name")
+            if (upcoming[it]) add(it, 105, "starts soon")
+            if (eligible[it] && names[it] in linear) add(it, 100, "network")
+        }
         val junk = Regex("""\b(4k|uhd|backup)\b""", RegexOption.IGNORE_CASE)
         for (net in game.networks) {
             for (n in (listOf(net) + (aliases[net] ?: emptyList())).map(::norm)) {

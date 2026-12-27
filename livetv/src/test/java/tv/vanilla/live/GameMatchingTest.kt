@@ -34,6 +34,33 @@ class GameMatchingTest {
         assertEquals("network + guide", matches.first().reason)
     }
 
+    @Test fun currentMatchOutranksBigNetworkAndUpcomingCoverage() {
+        val channels = listOf(ch(1,"ESPN"), ch(2,"Event"), ch(3,"Alternate"), ch(4,"Regional"),
+            ch(5,"Alpha vs Beta"), ch(6,"Replay"), ch(7,"ESPN"), ch(8,"Station"))
+        val guide = mapOf(
+            "id2" to listOf(Programme(now-1000,now+600000,"Alpha at Beta","")),
+            "id3" to listOf(Programme(now+60000,now+600000,"Alpha at Beta","")),
+            "id4" to listOf(Programme(now-1000,now+600000,"AAA @ BBB","")),
+            "id6" to listOf(Programme(now-1000,now+600000,"Alpha at Beta highlights","")),
+            "id7" to listOf(Programme(now-1000,now+600000,"Alpha at Delta","")),
+            "id8" to listOf(Programme(now-1000,now+600000,"Alpha at Beta","")))
+        val matches = findChannelsForGame(game, channels, guide, emptyMap())
+        assertEquals(listOf(2,4,8,5,3,1), matches.map { it.channel.index })
+        assertEquals(listOf(4,8), gameAlternates(channels[1],matches,now).map { it.channel.index })
+        assertTrue(gameAlternates(channels[1],matches,now+600000).isEmpty())
+        assertEquals(2, gameAlternates(channels[0],matches,now).size)
+    }
+
+    @Test fun stalledGameCanUseAnEarlierWindowOnlyWhenAnotherListingIsConfirmed() {
+        val watch = LiveStallWatchdog()
+        assertTrue(!watch.sample(0,false,0,null,true))
+        assertTrue(!watch.sample(7999,false,0,null,true))
+        assertTrue(watch.sample(8000,false,0,null,true))
+        watch.reset()
+        assertTrue(!watch.sample(0,false,0,null))
+        assertTrue(!watch.sample(8000,false,0,null))
+    }
+
     @Test fun teamNamesInGuideFindEventChannelWithoutNetwork() {
         val event = ch(7, "NFL 12")
         val matches = findChannelsForGame(game, listOf(ch(1, "Movies"), event), mapOf(event.tvgId to listOf(Programme(now - 1, now + 3_600_000, "Alpha City at Beta Town", ""))), emptyMap())
