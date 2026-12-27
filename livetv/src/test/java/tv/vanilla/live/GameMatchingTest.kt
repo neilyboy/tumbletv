@@ -50,6 +50,8 @@ class GameMatchingTest {
         assertEquals(listOf(3), gameAlternates(results.first().channel, results, now).map { it.channel.index })
         assertTrue(results.filter { it.channel.name == "NFL Network" }.all { it.confirmedUntil == 0L })
         assertTrue(results.none { it.channel.index == 5 })
+        assertEquals(null, findChannelForGame(matchup, listOf(choices.first()), guide, emptyMap()))
+        assertEquals(choices[1], findChannelForGame(matchup, choices, guide, emptyMap()))
     }
 
     @Test fun currentMatchOutranksBigNetworkAndUpcomingCoverage() {

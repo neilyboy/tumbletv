@@ -456,8 +456,7 @@ private fun containsToken(haystack: String, needle: String): Boolean {
 }
 
 /**
- * Best channel for a game. Network channels (ESPN, FOX…) come first because they are merged across providers
- * with backups; single-provider event channels whose guide names both teams are the fallback.
+ * Match current listings before broadcaster hints. Retain playlist order within an evidence tier.
  */
 @Volatile private var normNames: Pair<List<Channel>, Array<String>>? = null
 
@@ -562,7 +561,11 @@ fun findChannelsForGame(game: Game, channels: List<Channel>, epg: Map<String, Li
 }
 
 fun findChannelForGame(game: Game, channels: List<Channel>, epg: Map<String, List<Programme>>, aliases: Map<String, List<String>>): Channel? =
-    findChannelsForGame(game, channels, epg, aliases).firstOrNull()?.channel
+    findChannelsForGame(game, channels, epg, aliases).firstOrNull { candidate ->
+        val now = System.currentTimeMillis()
+        candidate.confirmedUntil > now || (candidate.reason == "network" &&
+            epg[candidate.channel.tvgId].orEmpty().none { it.start <= now && it.stop > now })
+    }?.channel
 
 fun nowNext(list: List<Programme>?): Pair<Programme?, Programme?> {
     if (list.isNullOrEmpty()) return null to null
