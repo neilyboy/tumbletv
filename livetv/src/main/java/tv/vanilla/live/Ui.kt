@@ -116,6 +116,7 @@ fun LiveApp(a: MainActivity) {
     val fullscreen = mode == LivePresentation.Mode.Fullscreen
     val preview = mode == LivePresentation.Mode.Preview && (tab == Tab.Guide || tab == Tab.Favorites)
     var previewTop by remember { mutableIntStateOf(0) }
+    val spotlight = remember(tab, preview, look.layout) { mutableStateOf<GuideSpotlight?>(null) }
     val tabState = rememberSaveableStateHolder()
     fun pickTab(next: Tab) {
         if (mode == LivePresentation.Mode.Preview && next != Tab.Guide && next != Tab.Favorites) live.close()
@@ -170,7 +171,13 @@ fun LiveApp(a: MainActivity) {
             if (preview) Box(Modifier.fillMaxWidth().height(158.dp).onGloballyPositioned {
                 previewTop = it.positionInRoot().y.roundToInt()
             }) {
-                Column(Modifier.align(Alignment.CenterStart).padding(start = 48.dp, end = 352.dp)) {
+                val focus = spotlight.value
+                if (focus != null) Column(Modifier.align(Alignment.CenterStart).padding(end = 336.dp)) {
+                    Text("PLAYING   /   " + live.channel?.name.orEmpty() + "     ·     Hold Back for full screen",
+                        color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1,
+                        overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 48.dp))
+                    GuideDetails(focus.channel, focus.programme, focus.schedule, focus.now, accent)
+                } else Column(Modifier.align(Alignment.CenterStart).padding(start = 48.dp, end = 352.dp)) {
                     Text("NOW PLAYING", color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                     Text(live.channel?.name.orEmpty(), color = Palette.text, fontSize = 26.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text("OK on this channel or hold Back for full screen", color = Palette.sub, fontSize = 15.sp)
@@ -181,8 +188,8 @@ fun LiveApp(a: MainActivity) {
                     when (t) {
                         Tab.Home -> HomeTab(a, c, accent)
                         Tab.Sports -> SportsTab(a, c, accent)
-                        Tab.Guide -> when (look.layout) { "river" -> RiverTab(a, c, accent); "surf" -> SurfTab(a, c, accent); else -> GuideTab(a, c, accent) }
-                        Tab.Favorites -> GuideTab(a, c, accent, favoritesOnly = true)
+                        Tab.Guide -> when (look.layout) { "river" -> RiverTab(a, c, accent); "surf" -> SurfTab(a, c, accent); else -> GuideTab(a, c, accent, spotlight = spotlight.takeIf { preview && tab == t }) }
+                        Tab.Favorites -> GuideTab(a, c, accent, favoritesOnly = true, spotlight = spotlight.takeIf { preview && tab == t })
                         Tab.Movies -> c?.vodSources?.takeIf { it.isNotEmpty() }?.let { VodSources(a, it, false, accent) }
                         Tab.Series -> c?.vodSources?.takeIf { it.isNotEmpty() }?.let { VodSources(a, it, true, accent) }
                         Tab.Recordings -> RecordingsTab(a, accent)
@@ -439,31 +446,36 @@ private fun StatusPill(g: Game) = when (g.state) {
 }
 
 @Composable
-private fun GameShelf(title: String, list: List<Game>, favs: Set<String>, accent: Color, a: MainActivity? = null, multiview: Boolean = false, onPlay: (Game) -> Unit) {
+private fun GameShelf(title: String, list: List<Game>, favs: Set<String>, accent: Color, a: MainActivity? = null, multiview: Boolean = false, blind: Boolean = false, board: Boolean = false, onPlay: (Game) -> Unit) {
     val rem = a?.reminders?.value ?: emptySet()
     Shelf(title) {
         LazyRow(contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(18.dp)) {
             if (a != null && multiview) item("multiview") { MultiviewCard(MultiviewActivity.MAX, accent) { a.mvPicker.value = true } }
-            items(list, key = { it.league + it.id }) { g ->
+            items(list, key = { gameKey(it) }) { g ->
                 val channels = a?.shownChannels?.value
                 val epg = a?.epg?.value
                 val aliases = a?.config?.value?.networkAliases.orEmpty()
-                val logo by androidx.compose.runtime.produceState("", g, channels, epg, aliases) {
-                    value = if (channels.isNullOrEmpty() || epg == null) "" else kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
-                        findChannelForGame(g, channels, epg, aliases)?.logo.orEmpty()
+                val match by produceState<GameStreamCandidate?>(null, gameKey(g), g.state, g.networks, channels, epg, aliases) {
+                    value = null
+                    if (!channels.isNullOrEmpty() && epg != null && g.state != "post") {
+                        delay(160)
+                        value = withContext(Dispatchers.Default) {
+                            findChannelsForGame(g, channels, epg, aliases).firstOrNull()
+                        }
                     }
                 }
-                GameCard(g, favs, accent, Modifier, gameKey(g) in rem, { a?.toggleReminder(g) }, logo) { onPlay(g) }
+                GameCard(g, favs, accent, Modifier, gameKey(g) in rem, { a?.toggleReminder(g) },
+                    match?.channel?.logo.orEmpty(), blind, board, match) { onPlay(g) }
             }
         }
     }
 }
 
 @Composable
-private fun GameCard(g: Game, favs: Set<String>, accent: Color, modifier: Modifier, reminded: Boolean = false, onLong: (() -> Unit)? = null, logo: String = "", onClick: () -> Unit) {
+private fun GameCard(g: Game, favs: Set<String>, accent: Color, modifier: Modifier, reminded: Boolean = false, onLong: (() -> Unit)? = null, logo: String = "", blind: Boolean = false, board: Boolean = false, match: GameStreamCandidate? = null, onClick: () -> Unit) {
     val awayC = parseColor(g.away.color, Palette.card)
     val homeC = parseColor(g.home.color, Palette.card)
-    val showScore = g.state != "pre"
+    val showScore = !blind && g.state != "pre"
     var longOk by remember { mutableStateOf(false) }
     Surface(
         onClick = onClick,
@@ -480,26 +492,32 @@ private fun GameCard(g: Game, favs: Set<String>, accent: Color, modifier: Modifi
         border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(3.dp, Palette.text))),
         glow = ClickableSurfaceDefaults.glow(focusedGlow = Glow(accent.copy(alpha = 0.3f), 16.dp)),
     ) {
-        Box(Modifier.fillMaxSize().background(Brush.linearGradient(listOf(lerp(awayC, Color.Black, 0.45f), lerp(homeC, Color.Black, 0.45f)))))
+        Box(Modifier.fillMaxSize().background(Brush.linearGradient(if (board)
+            listOf(lerp(Palette.card, awayC, .18f), Palette.card, lerp(Palette.card, homeC, .24f))
+            else listOf(lerp(awayC, Color.Black, 0.45f), lerp(homeC, Color.Black, 0.45f)))))
         Box(Modifier.fillMaxSize().background(Color(0x40000000)))
         Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(LEAGUE_LABELS[g.league] ?: g.league.uppercase(), color = Palette.text.copy(alpha = 0.8f), fontSize = 12.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 if (isFav(g, favs)) { Spacer(Modifier.width(6.dp)); Text("★", color = Color(0xFFFFD166), fontSize = 13.sp) }
                 Spacer(Modifier.weight(1f))
-                StatusPill(g)
+                if (blind && g.state != "pre") Pill(if (g.state == "in") "LIVE" else "FINAL", Palette.card)
+                else StatusPill(g)
             }
             Spacer(Modifier.weight(1f))
-            CardTeam(g.away, showScore, g.state == "post" && (g.away.score.toIntOrNull() ?: 0) < (g.home.score.toIntOrNull() ?: 0))
+            CardTeam(g.away, showScore, showScore && g.state == "post" && (g.away.score.toIntOrNull() ?: 0) < (g.home.score.toIntOrNull() ?: 0))
             Spacer(Modifier.height(8.dp))
-            CardTeam(g.home, showScore, g.state == "post" && (g.home.score.toIntOrNull() ?: 0) < (g.away.score.toIntOrNull() ?: 0))
+            CardTeam(g.home, showScore, showScore && g.state == "post" && (g.home.score.toIntOrNull() ?: 0) < (g.away.score.toIntOrNull() ?: 0))
             Spacer(Modifier.weight(1f))
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (logo.isNotBlank()) {
                     AsyncImage(logo, null, Modifier.size(width = 28.dp, height = 16.dp), contentScale = ContentScale.Fit)
                     Spacer(Modifier.width(6.dp))
                 }
-                Text(g.networks.joinToString(" · ").ifBlank { " " }, color = Palette.text.copy(alpha = 0.7f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                val route = if (board && g.state == "in" && match != null)
+                    (if ("guide" in match.reason) "EPG  /  " else "Possible  /  ") + match.channel.name
+                    else g.networks.joinToString(" · ").ifBlank { " " }
+                Text(route, color = Palette.text.copy(alpha = .86f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 if (reminded) Text("REMINDER ON", color = accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 else if (onLong != null) Text(if (g.state == "pre") "hold OK to remind" else "hold OK for streams", color = Palette.text.copy(alpha = 0.4f), fontSize = 11.sp)
             }
@@ -594,30 +612,85 @@ internal fun ProgressBar(p: Programme, accent: Color) {
 
 @Composable
 private fun SportsTab(a: MainActivity, c: LiveConfig?, accent: Color) {
-    val favs = c?.favoriteTeams ?: emptySet()
-    val byLeague = remember(a.games.value, c) {
-        val order = c?.leagues ?: emptyList()
-        a.games.value.groupBy { it.league }.toSortedMap(compareBy { order.indexOf(it).let { i -> if (i < 0) 99 else i } })
-            .mapValues { (_, v) -> v.sortedWith(compareBy<Game>({ when (it.state) { "in" -> 0; "pre" -> 1; else -> 2 } }, { if (isFav(it, favs)) 0 else 1 }, { it.start })) }
+    val games = a.games.value
+    val favs = c?.favoriteTeams.orEmpty()
+    val reminders = a.reminders.value
+    var lane by rememberSaveable { mutableStateOf(GameLane.All) }
+    var blind by rememberSaveable { mutableStateOf(false) }
+    val board = remember(games, c, reminders, lane) {
+        gameBoard(games, c?.leagues.orEmpty(), favs, reminders, lane)
     }
-    if (byLeague.isEmpty()) {
-        Text("No games on the schedule right now.", color = Palette.sub, fontSize = 18.sp, modifier = Modifier.padding(48.dp))
-        return
-    }
-    LazyColumn(contentPadding = PaddingValues(top = 8.dp, bottom = 56.dp), verticalArrangement = Arrangement.spacedBy(26.dp)) {
-        byLeague.forEach { (league, list) ->
-            item(league) {
-                val live = list.count { it.state == "in" }
-                GameShelf((LEAGUE_LABELS[league] ?: league.uppercase()) + if (live > 0) "  ·  $live live" else "", list, favs, accent, a) { a.playGame(it) }
+    val live = games.count { it.state == "in" }
+    val next = games.filter { it.state == "pre" }.minByOrNull { it.start }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 48.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(Modifier.weight(1f)) {
+                Text("Game day", color = Palette.text, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                Text(listOfNotNull("$live live", next?.let { "Next   ${it.away.abbr} at ${it.home.abbr}   ${fmtKickoff(it.start)}" }).joinToString("    /    "),
+                    fontSize = 14.sp, color = Palette.sub, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            BoardAction(if (blind) "Show scores" else "Hide scores", blind, accent) {
+                if (lane == GameLane.Close) lane = GameLane.Live
+                blind = !blind
+            }
+            if (a.shownChannels.value.size >= 2) BoardAction("Multiview", false, accent) { a.mvPicker.value = true }
+        }
+        LazyRow(contentPadding = PaddingValues(horizontal = 48.dp, vertical = 9.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            items(GameLane.entries.filterNot { blind && it == GameLane.Close }, key = { it.name }) { option ->
+                BoardAction(option.label, lane == option, accent) { lane = option }
+            }
+        }
+        if (board.isEmpty()) {
+            Column(Modifier.padding(48.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(when {
+                    games.isEmpty() -> "No scheduled games. Browse the sports channels in Guide."
+                    lane == GameLane.Alerts -> "Hold OK on an upcoming game to set a reminder."
+                    lane == GameLane.Teams -> "No games for your favorite teams on this schedule."
+                    else -> "No games match this filter right now."
+                }, color = Palette.text, fontSize = 18.sp)
+                BoardAction(if (games.isEmpty()) "Open guide" else "All games", false, accent) {
+                    if (games.isEmpty()) a.openTab.value = "Guide" else lane = GameLane.All
+                }
+            }
+        } else key(lane) {
+            LazyColumn(contentPadding = PaddingValues(top = 14.dp, bottom = 56.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
+                board.forEach { (league, list) ->
+                    item(league) {
+                        val count = list.count { it.state == "in" }
+                        GameShelf((LEAGUE_LABELS[league] ?: league.uppercase()) + if (count > 0) "   /   $count live" else "",
+                            list, favs, accent, a, blind = blind, board = true) { game ->
+                            when (game.state) {
+                                "pre" -> a.toggleReminder(game)
+                                else -> a.streamPickerGame.value = game
+                            }
+                        }
+                    }
+                }
             }
         }
     }
 }
 
+@Composable
+private fun BoardAction(label: String, selected: Boolean, accent: Color, click: () -> Unit) {
+    Surface(onClick = click, shape = ClickableSurfaceDefaults.shape(RoundedCornerShape(50)),
+        colors = ClickableSurfaceDefaults.colors(containerColor = if (selected) accent else Palette.card,
+            focusedContainerColor = Palette.text, contentColor = if (selected) guideInk(accent) else Palette.text,
+            focusedContentColor = Palette.bg),
+        scale = ClickableSurfaceDefaults.scale(focusedScale = 1.06f),
+        border = ClickableSurfaceDefaults.border(focusedBorder = Border(BorderStroke(2.dp, Palette.sub)))) {
+        Text(label, fontSize = 14.sp, maxLines = 1, fontWeight = FontWeight.Medium,
+            modifier = Modifier.padding(horizontal = 15.dp, vertical = 8.dp))
+    }
+}
+
 // ---------------------------------------------------------------- Guide
 
+private data class GuideSpotlight(val channel: Channel?, val programme: Programme?, val schedule: List<Programme>, val now: Long)
+
 @Composable
-private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOnly: Boolean = false) {
+private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOnly: Boolean = false, spotlight: MutableState<GuideSpotlight?>? = null) {
     val chans = a.shownChannels.value
     val guide = a.epg.value
     val favs = a.favorites.value
@@ -668,6 +741,8 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
         if (letter == null) groupRows else groupRows.filter { titleLetter(it.name) == letter }.sortedBy { titleKey(it.name) }
     }
     val azFocus = remember { FocusRequester() }
+    var showLetters by rememberSaveable(selected) { mutableStateOf(false) }
+    val expanded = letters.isNotEmpty() && showLetters
     // Highlighting a group chip loads its channels after a short pause, without pressing OK.
     var hovered by remember { mutableStateOf<String?>(null) }
     LaunchedEffect(hovered) { val h = hovered ?: return@LaunchedEffect; delay(400); group = h }
@@ -780,7 +855,27 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
     }
 
     Column(Modifier.fillMaxSize()) {
-        LazyRow(modifier = if (selected == LOCALS_NATIONAL || letters.isNotEmpty()) Modifier else downToNow, contentPadding = PaddingValues(horizontal = 48.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        LazyRow(modifier = if (selected == LOCALS_NATIONAL || expanded) Modifier else downToNow, contentPadding = PaddingValues(horizontal = 48.dp, vertical = 5.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            item("clock:now") { BoardAction("Now", offset == 0L, accent) {
+                offset = 0L
+                guideTime = System.currentTimeMillis()
+                timeAnchor = guideTime
+                focusedProg = null
+            } }
+            item("clock:evening") {
+                val evening = guideOffset(guideTime, 19)
+                if (evening != 0L && evening < 12 * 3_600_000L) BoardAction("7 PM", offset == evening, accent) {
+                    offset = evening
+                    timeAnchor = guideTime - guideTime % 1_800_000L + evening
+                    focusedProg = null
+                }
+            }
+            if (letters.isNotEmpty()) item("filter:letters") {
+                BoardAction(letter ?: "A–Z", expanded, accent) {
+                    showLetters = !showLetters
+                    if (!showLetters) letter = null
+                }
+            }
             if (chans.size >= 2) item("mv") {
                 Surface(
                     onClick = { a.mvPicker.value = true },
@@ -795,7 +890,7 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
                 Surface(
                     onClick = { hovered = null; group = g },
                     modifier = (if (sel) Modifier.focusRequester(chipFocus) else Modifier).onFocusChanged { if (it.isFocused) hovered = g }
-                        .jump(if (selected == LOCALS_NATIONAL) netFocus else if (letters.isNotEmpty()) azFocus else if (rows.isNotEmpty()) nowFocus else null, null),
+                        .jump(if (selected == LOCALS_NATIONAL) netFocus else if (expanded) azFocus else if (rows.isNotEmpty()) nowFocus else null, null),
                     shape = ClickableSurfaceDefaults.shape(if (look.scene?.shape == "tile") RoundedCornerShape(8.dp) else RoundedCornerShape(50)),
                     colors = ClickableSurfaceDefaults.colors(
                         containerColor = if (sel) accent else Palette.card,
@@ -806,7 +901,7 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
                 ) { Text(g, fontSize = 14.sp, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp), maxLines = 1) }
             }
         }
-        if (letters.isNotEmpty()) SubChips(listOf<String?>(null) + letters, letter, { it ?: "All" }, accent, downToNow, nowFocus.takeIf { rows.isNotEmpty() }, first = azFocus, up = chipUp) { letter = it }
+        if (expanded) SubChips(listOf<String?>(null) + letters, letter, { it ?: "All" }, accent, downToNow, nowFocus.takeIf { rows.isNotEmpty() }, first = azFocus, up = chipUp) { letter = it }
         if (selected == LOCALS_NATIONAL) {
             SubChips(listOf<String?>(null) + networks, locNet, { it ?: "All networks" }, accent, Modifier, down = stateFocus, first = netFocus, up = chipUp) { locNet = it }
             SubChips(listOf<String?>(null) + states, locState, { it ?: "All states" }, accent, downToNow, nowFocus.takeIf { rows.isNotEmpty() }, first = stateFocus) { locState = it }
@@ -820,7 +915,8 @@ private fun GuideTab(a: MainActivity, c: LiveConfig?, accent: Color, favoritesOn
             schedule.firstOrNull { it.start <= guideTime && it.stop > guideTime && it.stop > windowStart && it.start < windowStart + windowMs }
                 ?: schedule.firstOrNull { it.stop > windowStart && it.start < windowStart + windowMs }
         }
-        GuideDetails(previewChannel, previewProgramme, schedule, guideTime, accent)
+        if (spotlight == null) GuideDetails(previewChannel, previewProgramme, schedule, guideTime, accent)
+        else SideEffect { spotlight.value = GuideSpotlight(previewChannel, previewProgramme, schedule, guideTime) }
         BoxWithConstraints(Modifier.fillMaxSize().padding(start = 48.dp, end = 24.dp).onFocusChanged { gridFocused = it.hasFocus }) {
             val chanW = (maxWidth * (if (look.guideLogos) .29f else .23f)).coerceIn(164.dp, if (look.guideLogos) 260.dp else 210.dp)
             val gridW = maxWidth - chanW - 8.dp
@@ -926,7 +1022,7 @@ private fun GuideDetails(ch: Channel?, p: Programme?, schedule: List<Programme>,
             }, ch?.name, p?.let { "${fmtTime(it.start)} – ${fmtTime(it.stop)}" }, left?.let { "$it min left" }).joinToString("   ·   "),
                 color = Palette.sub, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(p?.title ?: ch?.name ?: "No channels in this filter", color = Palette.text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(p?.desc?.takeIf { it.isNotBlank() } ?: if (ch == null) "Choose a different group or filter." else "OK to preview   ·   Hold OK for options",
+            Text(p?.desc?.takeIf { it.isNotBlank() && it.trim() != p.title.trim() } ?: if (ch == null) "Choose a different group or filter." else "OK to preview   ·   Hold OK for options",
                 color = Palette.sub, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             guideFraction(p, now)?.let { fraction ->
                 Box(Modifier.fillMaxWidth().height(3.dp).background(Palette.sub.copy(alpha = .22f))) {
@@ -939,7 +1035,7 @@ private fun GuideDetails(ch: Channel?, p: Programme?, schedule: List<Programme>,
             Box(Modifier.width(2.dp).height(48.dp).background(accent.copy(alpha = .75f)))
             Column(Modifier.fillMaxWidth(.28f).padding(start = 16.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text("UP NEXT   ${fmtTime(next.start)}", fontSize = 12.sp, color = Palette.sub, fontWeight = FontWeight.Bold, maxLines = 1)
-                Text(next.title, color = Palette.text, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                Text(if (next.title == p?.title) "Same series" else next.title, color = Palette.text, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
             }
         }
     }
