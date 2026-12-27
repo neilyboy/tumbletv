@@ -477,7 +477,11 @@ private fun GameShelf(title: String, list: List<Game>, favs: Set<String>, accent
                 }
                 val match = found.firstOrNull()
                 // The card may only promise what a press would open: feeds the guide confirms right now.
-                val route = if (g.state == "in") gameRouteLabel(g.networks, found.filter { it.confirmedUntil > System.currentTimeMillis() }) else null
+                val checked = if (g.state == "in") checkedFeeds(found, reported, System.currentTimeMillis()) else emptyList()
+                val route = when {
+                    checked.size > 1 -> g.networks.firstOrNull { it.isNotBlank() }.orEmpty()
+                    else -> gameRouteLabel(g.networks, checked)
+                }
                 // Coming back from full screen puts focus on the game that was opened.
                 val back = remember { FocusRequester() }
                 val returning = a != null && board && a.returnGame.value == gameKey(g)
@@ -485,14 +489,14 @@ private fun GameShelf(title: String, list: List<Game>, favs: Set<String>, accent
                     if (a.gameRestore.intValue > 0) { delay(140); runCatching { back.requestFocus() }; a.gameRestore.intValue = 0 }
                 }
                 GameCard(g, favs, accent, if (returning) Modifier.focusRequester(back) else Modifier, gameKey(g) in rem, { a?.toggleReminder(g) },
-                    match?.channel?.logo.orEmpty(), blind, board, match, route) { onPlay(g) }
+                    (if (checked.size > 1) null else checked.firstOrNull() ?: match)?.channel?.logo.orEmpty(), blind, board, match, route, checked.size) { onPlay(g) }
             }
         }
     }
 }
 
 @Composable
-private fun GameCard(g: Game, favs: Set<String>, accent: Color, modifier: Modifier, reminded: Boolean = false, onLong: (() -> Unit)? = null, logo: String = "", blind: Boolean = false, board: Boolean = false, match: GameStreamCandidate? = null, confirmedRoute: String? = null, onClick: () -> Unit) {
+private fun GameCard(g: Game, favs: Set<String>, accent: Color, modifier: Modifier, reminded: Boolean = false, onLong: (() -> Unit)? = null, logo: String = "", blind: Boolean = false, board: Boolean = false, match: GameStreamCandidate? = null, confirmedRoute: String? = null, checkedCount: Int = 0, onClick: () -> Unit) {
     val awayC = parseColor(g.away.color, Palette.card)
     val homeC = parseColor(g.home.color, Palette.card)
     val showScore = !blind && g.state != "pre"
@@ -530,7 +534,10 @@ private fun GameCard(g: Game, favs: Set<String>, accent: Color, modifier: Modifi
             CardTeam(g.home, showScore, showScore && g.state == "post" && (g.home.score.toIntOrNull() ?: 0) < (g.away.score.toIntOrNull() ?: 0))
             Spacer(Modifier.weight(1f))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                if (logo.isNotBlank()) {
+                if (checkedCount > 0) {
+                    Pill("$checkedCount EPG", Palette.live.copy(alpha = .14f), Palette.live)
+                    Spacer(Modifier.width(8.dp))
+                } else if (logo.isNotBlank()) {
                     AsyncImage(logo, null, Modifier.size(width = 28.dp, height = 16.dp), contentScale = ContentScale.Fit)
                     Spacer(Modifier.width(6.dp))
                 }
@@ -539,7 +546,7 @@ private fun GameCard(g: Game, favs: Set<String>, accent: Color, modifier: Modifi
                     else g.networks.joinToString(" · ").ifBlank { " " }
                 Text(route, color = Palette.text.copy(alpha = .86f), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 if (reminded) Text("REMINDER ON", color = accent, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-                else if (onLong != null) Text(if (g.state == "pre") "hold OK to remind" else "hold OK for streams", color = Palette.text.copy(alpha = 0.4f), fontSize = 11.sp)
+                else if (onLong != null) Text(if (g.state == "pre") "Hold OK: remind" else "Hold OK: feeds", color = Palette.text.copy(alpha = .72f), fontSize = 11.sp)
             }
         }
     }
@@ -1845,7 +1852,7 @@ private fun MultiviewCard(n: Int, accent: Color, onClick: () -> Unit) {
 @Composable
 private fun StreamPicker(a: MainActivity, g: Game, accent: Color) {
     val reported = a.reportedFeeds(g)
-    val matches by produceState<List<GameStreamCandidate>?>(null, g.id, a.channels.value, a.epg.value, reported) {
+    val matches by produceState<List<GameStreamCandidate>?>(null, gameKey(g), a.shownChannels.value, a.epg.value, a.config.value?.networkAliases, reported) {
         // Feeds a viewer reported stay listed, last, so nothing becomes unreachable.
         value = splitWrongFeeds(a.gameStreamCandidates(g, reported = true), reported).let { it.first + it.second }
     }
@@ -1861,8 +1868,19 @@ private fun StreamPicker(a: MainActivity, g: Game, accent: Color) {
         else !freshPress
     }) {
         Column(Modifier.fillMaxSize().padding(horizontal = 48.dp, vertical = 30.dp)) {
-            Text("Choose a stream", color = Palette.text, fontSize = 27.sp, fontWeight = FontWeight.Bold)
-            Text("${g.away.shortName.ifBlank { g.away.abbr }} at ${g.home.shortName.ifBlank { g.home.abbr }}  ·  best matches first", color = Palette.sub, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp, bottom = 18.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("${g.away.shortName.ifBlank { g.away.abbr }} at ${g.home.shortName.ifBlank { g.home.abbr }}", color = Palette.text, fontSize = 25.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                matches?.let { rows ->
+                    val count = checkedFeeds(rows, reported, System.currentTimeMillis()).size
+                    if (count > 0) Pill("$count GUIDE-CHECKED", Palette.live.copy(alpha = .14f), Palette.live)
+                    else if (rows.isNotEmpty()) Pill("NO CURRENT GUIDE MATCH", Palette.card, Palette.sub)
+                    if (rows.size > count) {
+                        Spacer(Modifier.width(10.dp))
+                        Pill("${rows.size - count} OTHER", Palette.card, Palette.sub)
+                    }
+                }
+            }
+            Text("Choose a stream   ·   OK to watch   /   Back to cancel", color = Palette.sub, fontSize = 14.sp, modifier = Modifier.padding(top = 4.dp, bottom = 18.dp))
             when {
                 matches == null -> Text("Scanning channels and guide…", color = Palette.sub, fontSize = 17.sp)
                 matches!!.isEmpty() -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

@@ -39,6 +39,9 @@ internal fun gameRouteLabel(networks: List<String>, confirmed: List<GameStreamCa
     return if (network == null || (feeds == 1 && first.channel.name.contains(network, ignoreCase = true))) detail else "$network  ·  $detail"
 }
 
+internal fun checkedFeeds(rows: List<GameStreamCandidate>, reported: Set<String>, now: Long) =
+    rows.filter { it.confirmedUntil > now && it.channel.tileKey() !in reported }.distinctBy { it.channel.tileKey() }
+
 /** OK held in full screen. Counts only when the press began in the player, once per press. */
 internal class HoldOk(private val holdMs: Long = 650L) {
     private var down = -1L

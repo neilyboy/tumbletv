@@ -1,5 +1,7 @@
 # TumbleTV
 
+On Game Day, **5 EPG** means five distinct feeds have a current guide match for that game. Hold OK on a live card to compare guide-checked feeds with other options. The count excludes feeds you reported and does not guarantee playback.
+
 ![TumbleTV: Watch on the TV](docs/assets/suite.svg)
 
 [Gander](https://github.com/neilyboy/gander/tree/feat/unified-fleet)  /  [ChanMesh](https://github.com/neilyboy/chanmesh/tree/feat/operations-console)  /  **TumbleTV**

@@ -7,6 +7,13 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class WrongGameTest {
+    @Test fun guideBadgeExcludesExpiredDuplicateAndReportedRows() {
+        val live = pick(1, "Local")
+        val wrong = pick(2, "Other")
+        val rows = listOf(live, live, wrong, pick(3, "Expired").copy(confirmedUntil = 500))
+        assertEquals(listOf(live), checkedFeeds(rows, setOf(wrong.channel.tileKey()), 500))
+        assertEquals(3, checkedFeeds(rows, emptySet(), 499).size)
+    }
     private fun ch(index: Int, name: String) =
         Channel(index, name, index.toString(), "chanmesh.$index", "", "Sports", "http://relay.test/live/u/p/$index.ts")
     private fun pick(index: Int, name: String) = GameStreamCandidate(ch(index, name), 130, "guide matchup", Long.MAX_VALUE)
