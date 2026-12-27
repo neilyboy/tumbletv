@@ -4,18 +4,25 @@ package tv.vanilla.live
 internal class PreviewBack {
     private var started: Long? = null
     private var marked = false
+    private var handled = false
     val active get() = started != null
     fun down(time: Long, repeat: Int, longPress: Boolean) {
-        if (repeat == 0) { started = time; marked = false }
+        if (repeat == 0) { reset(); started = time }
         if (started == time && longPress) marked = true
     }
+    // Keep ownership until key-up so fullscreen never receives the tail of this press.
+    fun takeHold(time: Long, now: Long, timeout: Int): Boolean {
+        if (started != time || handled || (!marked && now - time < timeout)) return false
+        handled = true
+        return true
+    }
     fun release(time: Long, end: Long, timeout: Int, cancelled: Boolean): Boolean? {
-        val valid = !cancelled && started == time && end >= time
+        val valid = !handled && !cancelled && started == time && end >= time
         val held = marked || end - time >= timeout
         reset()
         return if (valid) held else null
     }
-    fun reset() { started = null; marked = false }
+    fun reset() { started = null; marked = false; handled = false }
 }
 
 internal fun guideJump(row: Int, direction: Int, count: Int, visible: Int): Int {

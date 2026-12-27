@@ -180,9 +180,49 @@ class MainActivity : ComponentActivity() {
         typed.value = ""
     }
 
+    private val backTimer = android.os.Handler(android.os.Looper.getMainLooper())
+    private fun canExpandPreview() =
+        livePlayback.presentation.mode == LivePresentation.Mode.Preview && hasWindowFocus() &&
+            adultPinAction.value == null && pinFor.value == null && !showPicker.value && !mvPicker.value &&
+            sourceChannel.value == null && streamPickerGame.value == null && cellMenu.value == null &&
+            kickoff.value == null && showRemind.value == null && checkingGame.value == null
+
+    private fun expandHeldPreview(start: Long, now: Long, timeout: Int) {
+        if (previewBack.takeHold(start, now, timeout) && canExpandPreview())
+            livePlayback.presentation.showFullscreen()
+    }
+
+    private fun handlePreviewBack(event: KeyEvent): Boolean {
+        val start = event.downTime
+        val timeout = android.view.ViewConfiguration.getLongPressTimeout()
+        when (event.action) {
+            KeyEvent.ACTION_DOWN -> {
+                previewBack.down(start, event.repeatCount, event.isLongPress)
+                if (event.repeatCount == 0) {
+                    backTimer.removeCallbacksAndMessages(null)
+                    backTimer.postAtTime({
+                        expandHeldPreview(start, android.os.SystemClock.uptimeMillis(), timeout)
+                    }, start + timeout)
+                }
+                expandHeldPreview(start, event.eventTime, timeout)
+            }
+            KeyEvent.ACTION_UP -> {
+                backTimer.removeCallbacksAndMessages(null)
+                when (previewBack.release(start, event.eventTime, timeout, event.isCanceled || !canExpandPreview())) {
+                    true -> livePlayback.presentation.showFullscreen()
+                    false -> onBackPressedDispatcher.onBackPressed()
+                    null -> Unit
+                }
+            }
+        }
+        return true
+    }
+
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean {
         val k = event.keyCode
         if (k == KeyEvent.KEYCODE_BACK) {
+            if (previewBack.active && (event.action != KeyEvent.ACTION_DOWN || event.repeatCount != 0))
+                return handlePreviewBack(event)
             if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) consumedGameBack = cancelGameCheck()
             if (consumedGameBack) {
                 if (event.action == KeyEvent.ACTION_UP) consumedGameBack = false
@@ -217,20 +257,7 @@ class MainActivity : ComponentActivity() {
             }
         }
         if (adultPinAction.value != null) return super.dispatchKeyEvent(event)
-        if (k == KeyEvent.KEYCODE_BACK && (previewBack.active || (
-                livePlayback.presentation.mode == LivePresentation.Mode.Preview &&
-                    pinFor.value == null && !showPicker.value && !mvPicker.value && sourceChannel.value == null && streamPickerGame.value == null && cellMenu.value == null
-                ))) {
-            if (event.action == KeyEvent.ACTION_DOWN) previewBack.down(event.downTime, event.repeatCount, event.isLongPress)
-            if (event.action == KeyEvent.ACTION_UP) {
-                when (previewBack.release(event.downTime, event.eventTime, android.view.ViewConfiguration.getLongPressTimeout(), event.isCanceled)) {
-                    true -> livePlayback.presentation.showFullscreen()
-                    false -> onBackPressedDispatcher.onBackPressed()
-                    null -> Unit
-                }
-            }
-            return true
-        }
+        if (k == KeyEvent.KEYCODE_BACK && canExpandPreview()) return handlePreviewBack(event)
         if (livePlayback.presentation.mode == LivePresentation.Mode.Fullscreen && streamPickerGame.value == null) {
             return livePlayback.dispatchKeyEvent(event) || super.dispatchKeyEvent(event)
         }
@@ -335,6 +362,7 @@ class MainActivity : ComponentActivity() {
         cancelGameCheck()
         consumedGameBack = false
         super.onStop()
+        backTimer.removeCallbacksAndMessages(null)
         previewBack.reset()
         livePlayback.onStop()
         writeGlance()

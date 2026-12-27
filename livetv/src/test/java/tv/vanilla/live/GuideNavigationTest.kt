@@ -4,6 +4,28 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GuideNavigationTest {
+    @Test fun timerExpandsBeforeReleaseEvenWithoutRemoteRepeats() {
+        val key = PreviewBack()
+        key.down(100, 0, false)
+        assertFalse(key.takeHold(100, 599, 500))
+        assertTrue(key.takeHold(100, 600, 500))
+        assertTrue(key.active)
+        key.down(100, 1, true)
+        assertFalse(key.takeHold(100, 650, 500))
+        assertNull(key.release(100, 900, 500, false))
+        assertFalse(key.active)
+    }
+    @Test fun markedRepeatWinsOnceAndStaleTimerCannotExpandANewPress() {
+        val key = PreviewBack()
+        key.down(100, 0, false)
+        key.down(100, 1, true)
+        assertTrue(key.takeHold(100, 300, 500))
+        assertNull(key.release(100, 310, 500, false))
+        key.down(400, 0, false)
+        assertFalse(key.takeHold(100, 600, 500))
+        assertNull(key.release(400, 610, 500, true))
+        assertFalse(key.takeHold(400, 900, 500))
+    }
     @Test fun backAcceptsMarkedAndTimedHoldsButNotOrphanedOrCancelledReleases() {
         val key = PreviewBack()
         key.down(1, 0, false)

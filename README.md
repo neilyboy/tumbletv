@@ -122,7 +122,7 @@ For ChanMesh, use the TV's device login—not the ChanMesh admin login. TumbleTV
 | OK once | Preview the highlighted channel |
 | OK again | Open fullscreen playback |
 | Back | Return from fullscreen to the guide |
-| Hold Back | Return from guide to fullscreen |
+| Hold Back | Expand the playing preview to fullscreen as soon as the hold registers. Release without triggering another Back action. |
 | Hold OK on a programme | Open available actions such as reminder, recording, or catch-up |
 | Left/Right | Move through time or guide columns depending on layout |
 | Up/Down | Move through channels/categories |
