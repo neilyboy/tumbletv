@@ -208,7 +208,7 @@ fun LiveApp(a: MainActivity) {
                         Tab.Movies -> c?.vodSources?.takeIf { it.isNotEmpty() }?.let { VodSources(a, it, false, accent) }
                         Tab.Series -> c?.vodSources?.takeIf { it.isNotEmpty() }?.let { VodSources(a, it, true, accent) }
                         Tab.Recordings -> RecordingsTab(a, accent)
-                        Tab.Search -> SearchTab(a, accent)
+                        Tab.Search -> key(a.profile.value, a.showAdult, c?.vodSources) { SearchTab(a, accent) }
                         Tab.Settings -> SettingsTab(a, accent)
                     }
                 }
@@ -1535,7 +1535,12 @@ private fun RecRow(time: String, title: String, sub: String, badge: String?, acc
 
 @Composable
 private fun SearchTab(a: MainActivity, accent: Color) {
-    var q by remember { mutableStateOf("") }
+    var q by rememberSaveable { mutableStateOf("") }
+    val sources = a.config.value?.vodSources.orEmpty()
+    val term = q.trim()
+    val ready = term.length >= 2 || (term.length == 1 && term[0].isDigit())
+    var section by rememberSaveable { mutableIntStateOf(0) }
+    var detail by remember { mutableStateOf<TitleHit?>(null) }
     val chans = a.shownChannels.value
     val guide = a.epg.value
     val showAdult = a.showAdult
@@ -1548,11 +1553,24 @@ private fun SearchTab(a: MainActivity, accent: Color) {
         if (a.searchNow.intValue > 0) { delay(350); runCatching { field.requestFocus() }; editing = true }
     }
     LaunchedEffect(editing) { if (editing) { delay(80); kb?.show() } }
-    val results by produceState(SearchResults(), q, chans, guide, showAdult) {
-        val t = q.trim()
-        if (t.length < 2) { value = SearchResults(); return@produceState }
-        delay(250)
-        value = withContext(Dispatchers.Default) { search(chans, guide, t, showAdult) }
+    val results by key(term) {
+        produceState<SearchResults?>(null, chans, guide) {
+            if (!ready) return@produceState
+            delay(200)
+            value = withContext(Dispatchers.Default) { search(chans, guide, term, showAdult) }
+        }
+    }
+    val movies = searchTitles(a, sources, term, false, showAdult)
+    val series = searchTitles(a, sources, term, true, showAdult)
+    val live = results ?: SearchResults()
+    val all = section == 0
+    val showLive = all || section == 1
+    val showMovies = all || section == 2
+    val showSeries = all || section == 3
+    val listState = rememberSaveableStateHolder()
+    detail?.let { hit ->
+        SeriesDetail(a, sources[hit.source].second, hit.item, accent) { detail = null }
+        return
     }
     var fieldFocused by remember { mutableStateOf(false) }
     Column(Modifier.fillMaxSize()) {
@@ -1578,18 +1596,86 @@ private fun SearchTab(a: MainActivity, accent: Color) {
                 .padding(horizontal = 48.dp).width(640.dp).clip(RoundedCornerShape(12.dp)).background(Palette.card)
                 .border(if (fieldFocused) 2.dp else 1.dp, if (fieldFocused) Palette.focus else Palette.sub.copy(alpha = .4f), RoundedCornerShape(12.dp)).padding(horizontal = 18.dp, vertical = 14.dp),
             decorationBox = { inner ->
-                Box { if (q.isEmpty()) Text("Search channels and shows", color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 20.sp); inner() }
+                Box { if (q.isEmpty()) Text(if (sources.isEmpty()) "Channel, program or episode" else "Channel, program, episode, movie or TV show", color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 20.sp); inner() }
             },
         )
-        Spacer(Modifier.height(18.dp))
-        LazyColumn(contentPadding = PaddingValues(bottom = 56.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (results.channels.isNotEmpty()) item("ch") { ChannelShelf(a, "Channels", results.channels, guide, accent, null, showGroup = true) }
-            if (results.shows.isNotEmpty()) {
-                item("sh") { Text("Shows", color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(start = 48.dp, top = 14.dp, bottom = 4.dp)) }
-                items(results.shows, key = { "${it.first.index}-${it.second.start}" }) { (ch, p) -> ShowRow(ch, p, accent, a.look.value.channelNumber(ch.number), { a.cellMenu.value = ch to p }) { a.play(ch) } }
+        val labels = listOf("All", "Live TV", "Movies", "TV Shows")
+        val counts = listOf("", if (results == null) "…" else (live.channels.size + live.shows.size).toString(),
+            if (movies.loading) "…" else movies.count.toString(), if (series.loading) "…" else series.count.toString())
+        SubChips(if (sources.isEmpty()) listOf(0, 1) else labels.indices.toList(), section,
+            { i -> labels[i] + if (ready && i != 0) "  ·  " + counts[i] else "" }, accent, Modifier.fillMaxWidth()) { section = it }
+        Spacer(Modifier.height(12.dp))
+        if (!ready) {
+            SearchNote("Type at least two letters or a channel number.")
+        } else listState.SaveableStateProvider(section) {
+            key(term) {
+                LazyColumn(contentPadding = PaddingValues(bottom = 56.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (showLive && live.channels.isNotEmpty()) item("ch") {
+                        ChannelShelf(a, "Live TV  /  Channels", live.channels, guide, accent, null, showGroup = true)
+                    }
+                    if (showMovies && movies.hits.isNotEmpty()) item("movies") {
+                        SearchShelf("Movies", movies, sources, accent) { hit ->
+                            val v = hit.item
+                            val xc = sources[hit.source].second
+                            a.playVod(xc.movieUrl(v.id, v.ext), v.name, v.year, v.poster, "movie:${v.id}")
+                        }
+                    }
+                    if (showSeries && series.hits.isNotEmpty()) item("series") {
+                        SearchShelf("TV Shows", series, sources, accent) { detail = it }
+                    }
+                    if (showLive && live.shows.isNotEmpty()) {
+                        item("sh") { Text("Live TV  /  Programs & episodes  ·  ${live.shows.size}", color = Palette.text,
+                            fontFamily = Palette.design?.family(), fontSize = 20.sp, fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.padding(start = 48.dp, top = 8.dp)) }
+                        itemsIndexed(live.shows) { _, (ch, p) ->
+                            ShowRow(ch, p, accent, a.look.value.channelNumber(ch.number), { a.cellMenu.value = ch to p }) {
+                                val now = System.currentTimeMillis()
+                                if (now >= p.start && now < p.stop) a.play(ch) else a.cellMenu.value = ch to p
+                            }
+                        }
+                    }
+                    val pending = (showLive && results == null) || (showMovies && movies.loading) || (showSeries && series.loading)
+                    val empty = (!showLive || (live.channels.isEmpty() && live.shows.isEmpty())) &&
+                        (!showMovies || movies.hits.isEmpty()) && (!showSeries || series.hits.isEmpty())
+                    val missing = listOfNotNull("Movies".takeIf { showMovies && movies.unavailable > 0 },
+                        "TV Shows".takeIf { showSeries && series.unavailable > 0 })
+                    if (missing.isNotEmpty()) item { SearchNote("Some catalogs unavailable: " + missing.joinToString()) }
+                    if (pending) item { SearchNote(if (results == null) "Searching…" else "Searching on demand…") }
+                    else if (empty && missing.isEmpty()) item { SearchNote("No matches for “$term” in " + labels[section]) }
+                }
             }
-            if (q.trim().length >= 2 && results.channels.isEmpty() && results.shows.isEmpty()) {
-                item { Text("Nothing matches \"${q.trim()}\"", color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 17.sp, modifier = Modifier.padding(horizontal = 48.dp)) }
+        }
+    }
+}
+
+@Composable
+private fun searchTitles(a: MainActivity, sources: List<Pair<String, Xc>>, term: String, series: Boolean, adult: Boolean): TitleResults {
+    if (term.length < 2 || sources.isEmpty()) return TitleResults()
+    return key(term, series, sources, adult) {
+        val state by produceState(TitleResults(loading = true)) {
+            delay(350)
+            value = withContext(Dispatchers.IO) {
+                findTitles(sources.size, series, term, adult) { Vod.titleIndex(a.applicationContext, sources[it].second, series) }
+            }
+        }
+        state
+    }
+}
+
+@Composable
+private fun SearchNote(message: String) {
+    Text(message, color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 16.sp, modifier = Modifier.padding(horizontal = 48.dp))
+}
+
+@Composable
+private fun SearchShelf(label: String, results: TitleResults, sources: List<Pair<String, Xc>>, accent: Color, select: (TitleHit) -> Unit) {
+    val count = if (results.count > results.hits.size) "Top ${results.hits.size} of ${results.count} · refine search" else results.count.toString()
+    Shelf("$label  /  On demand  ·  $count") {
+        LazyRow(contentPadding = PaddingValues(horizontal = 48.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            items(results.hits) { hit ->
+                val v = hit.item
+                val meta = listOfNotNull(v.year.takeIf { it.isNotBlank() }, sources[hit.source].first.takeIf { sources.size > 1 })
+                PosterCard(v.name, v.poster, meta.joinToString(" · "), accent) { select(hit) }
             }
         }
     }
@@ -1608,10 +1694,11 @@ private fun ShowRow(ch: Channel, p: Programme, accent: Color, number: String, on
     ) {
         Row(Modifier.padding(horizontal = 18.dp, vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.width(96.dp)) {
-                if (live) Pill("LIVE", Palette.live, Palette.onLive) else Text(fmtTime(p.start), color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 15.sp)
+                if (live) Pill("LIVE", Palette.live, Palette.onLive) else Text(fmtDay(p.start) + "\n" + fmtTime(p.start), color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 13.sp)
             }
             Column(Modifier.weight(1f)) {
                 Text(p.title, fontFamily = Palette.design?.family(), fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (p.episode.isNotBlank()) Text("Episode: " + p.episode, color = Palette.focus, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(listOf(number, ch.name, ch.group).filter { it.isNotBlank() }.joinToString("  ·  "), color = Palette.sub, fontFamily = Palette.design?.family(), fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }

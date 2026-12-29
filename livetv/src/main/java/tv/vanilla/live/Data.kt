@@ -40,7 +40,7 @@ internal fun guideLineupChanged(previous: List<Channel>, current: List<Channel>)
         before.tvgId != after.tvgId || before.name != after.name || before.idleEventSlot != after.idleEventSlot
     }
 
-data class Programme(val start: Long, val stop: Long, val title: String, val desc: String)
+data class Programme(val start: Long, val stop: Long, val title: String, val desc: String, val episode: String = "")
 
 data class Team(val abbr: String, val name: String, val shortName: String, val logo: String, val color: String, val score: String)
 
@@ -321,6 +321,7 @@ internal fun parseEpg(p: XmlPullParser, input: InputStream, wanted: Set<String>,
     var stop = 0L
     var title = ""
     var desc = ""
+    var episode = ""
     var keep = false
     while (ev != XmlPullParser.END_DOCUMENT) {
         if (ev == XmlPullParser.START_TAG) {
@@ -333,13 +334,14 @@ internal fun parseEpg(p: XmlPullParser, input: InputStream, wanted: Set<String>,
                         stop = time(p.getAttributeValue(null, "stop"))
                         keep = start > 0 && stop > start && stop > from && start < to
                     }
-                    title = ""; desc = ""
+                    title = ""; desc = ""; episode = ""
                 }
                 "title" -> if (keep && title.isEmpty()) title = p.nextText()
+                "sub-title" -> if (keep && episode.isEmpty()) episode = p.nextText().trim()
                 "desc" -> if (keep && desc.isEmpty()) desc = p.nextText()
             }
         } else if (ev == XmlPullParser.END_TAG && p.name == "programme") {
-            if (keep) result.getOrPut(chan!!) { mutableListOf() }.add(Programme(start, stop, title, desc))
+            if (keep) result.getOrPut(chan!!) { mutableListOf() }.add(Programme(start, stop, title, desc, episode))
             keep = false
         }
         ev = p.next()
@@ -827,11 +829,12 @@ object Repo {
     private fun saveEpg(ctx: Context, key: String, m: Map<String, List<Programme>>) {
         val tmp = File(cacheDir(ctx), "epg.tsv.tmp")
         tmp.bufferedWriter().use { w ->
-            w.append("#guide54\t").append(key).append('\n')
+            w.append("#episodes54\t").append(key).append('\n')
             m.forEach { (id, list) ->
                 list.forEach { p ->
                     w.append(clean(id)).append('\t').append(p.start.toString()).append('\t').append(p.stop.toString())
-                        .append('\t').append(clean(p.title)).append('\t').append(clean(p.desc.take(300))).append('\n')
+                        .append('\t').append(clean(p.title)).append('\t').append(clean(p.desc.take(300)))
+                        .append('\t').append(clean(p.episode)).append('\n')
                 }
             }
         }
@@ -849,14 +852,13 @@ object Repo {
                 val it = lines.iterator()
                 if (!it.hasNext()) return@runCatching
                 val header = it.next()
-                if (header != "#guide54\t$key" && header != "#key\t$key") return@runCatching
-                // Show a legacy cache immediately but let normal startup replace its short window.
-                val currentWindow = header == "#guide54\t$key"
+                val currentWindow = header == "#episodes54\t$key"
+                if (!currentWindow && header != "#guide54\t$key" && header != "#key\t$key") return@runCatching
                 it.forEach { l ->
-                    val p = l.split('\t', limit = 5)
+                    val p = l.split('\t', limit = 6)
                     val stop = p.getOrNull(2)?.toLongOrNull() ?: return@forEach
                     if (p.size < 5 || stop < now - 7 * 86_400_000L) return@forEach
-                    m.getOrPut(p[0]) { ArrayList() } += Programme(p[1].toLongOrNull() ?: return@forEach, stop, p[3], p[4])
+                    m.getOrPut(p[0]) { ArrayList() } += Programme(p[1].toLongOrNull() ?: return@forEach, stop, p[3], p[4], p.getOrNull(5).orEmpty())
                 }
                 epg = m
                 loadedGuide = currentWindow
@@ -886,7 +888,7 @@ object Repo {
 
 data class SearchResults(val channels: List<Channel> = emptyList(), val shows: List<Pair<Channel, Programme>> = emptyList())
 
-/** Channel names, then guide titles airing in the next 12 hours. */
+/** Exact stations first; event slots stay below regular channels. */
 private val numberedSearchEvent = Regex("""\bevents?\s*[-#:]?\s*\d+\b""", RegexOption.IGNORE_CASE)
 
 suspend fun search(chans: List<Channel>, epg: Map<String, List<Programme>>, q: String, adult: Boolean): SearchResults {
@@ -895,7 +897,6 @@ suspend fun search(chans: List<Channel>, epg: Map<String, List<Programme>>, q: S
     val other = ArrayList<Channel>(40)
     val events = ArrayList<Channel>(40)
     val now = System.currentTimeMillis()
-    val horizon = now + 12 * 3_600_000L
     val seen = HashSet<String>()
     data class Match(val channel: Channel, val programme: Programme, val order: Int)
     val order = compareBy<Match> { it.programme.start }.thenBy { it.order }
@@ -905,9 +906,9 @@ suspend fun search(chans: List<Channel>, epg: Map<String, List<Programme>>, q: S
     for ((index, ch) in chans.withIndex()) {
         if (index % 256 == 0) coroutineContext.ensureActive()
         if (!adult && adultGroups.getOrPut(ch.group) { isAdultGroup(ch.group) }) continue
-        if (ch.name.contains(q, true)) {
+        if (ch.name.contains(q, true) || ch.number == q) {
             val bucket = when {
-                ch.name.equals(q, true) -> exact
+                ch.name.equals(q, true) || ch.number == q -> exact
                 numberedSearchEvent.containsMatchIn(ch.name) -> events
                 ch.name.startsWith(q, true) -> prefix
                 else -> other
@@ -916,7 +917,7 @@ suspend fun search(chans: List<Channel>, epg: Map<String, List<Programme>>, q: S
         }
         if (ch.tvgId.isBlank() || !seen.add(ch.tvgId)) continue
         epg[ch.tvgId]?.forEach { p ->
-            if (p.stop > now && p.start < horizon && p.title.contains(q, true)) {
+            if (p.stop > now && (p.title.contains(q, true) || p.episode.contains(q, true))) {
                 if (shows.size < 80 || p.start < shows.peek()!!.programme.start) {
                     if (shows.size == 80) shows.poll()
                     shows += Match(ch, p, position)

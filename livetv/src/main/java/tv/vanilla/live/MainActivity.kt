@@ -500,8 +500,8 @@ class MainActivity : ComponentActivity() {
         if (Glance.newVodAge(this) < 6 * 3600_000L) return
         lifecycleScope.launch(Dispatchers.IO) {
             val items = org.json.JSONArray()
-            val movies = runCatching { Vod.newest(xc, false, 8) }.getOrNull()
-            val shows = runCatching { Vod.newest(xc, true, 8) }.getOrNull()
+            val movies = runCatching { Vod.newest(this@MainActivity, xc, false) }.getOrNull()
+            val shows = runCatching { Vod.newest(this@MainActivity, xc, true) }.getOrNull()
             if (movies == null && shows == null) return@launch
             val m = movies ?: org.json.JSONArray(); val sh = shows ?: org.json.JSONArray()
             for (i in 0 until maxOf(m.length(), sh.length())) {

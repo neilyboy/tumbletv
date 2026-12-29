@@ -1,5 +1,9 @@
 # TumbleTV
 
+**Search** once, then move left or right between **All**, **Live TV**, **Movies** and **TV Shows**. Enter two letters or a channel number. Live TV matches station names, exact channel numbers and current or upcoming program and episode titles throughout the loaded guide. Episode titles require XMLTV `sub-title` data. OK on a future listing opens its options instead of tuning the current show.
+
+Movies and TV Shows search the configured Xtream catalogs by title. OK plays a movie through the regular resume player or opens a show's seasons and episodes. Search does not fetch every series' episode list. It shares Home's catalog refresh, builds a private temporary title index per source and uses local matches instead of sending search terms upstream. A cold catalog may take time to load. Refine broad searches to narrow the top 40 channels, 80 airings or 60 cards per on-demand section.
+
 When a game takes a moment to open, **Checking feeds** shows the matchup. Press Back to cancel the lookup without leaving the page. Moving to another card or switching tabs also cancels the pending selection. A late response cannot replace your newer choice. If you reported a wrong game, cancelling the search for an alternative does not erase the report.
 
 On Game Day, **5 EPG** means five distinct feeds have a current guide match for that game. Hold OK on a live card to compare guide-checked feeds with other options. The count excludes feeds you reported and does not guarantee playback.

@@ -4,6 +4,7 @@ import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.URLEncoder
+import java.io.File
 
 /** Xtream Codes API, used for providers' movies and series. */
 data class Xc(val base: String, val user: String, val pass: String) {
@@ -55,16 +56,54 @@ object Vod {
         }
     }.filter { adult || !it.adult }
 
-    /** The [n] most recently added movies or series (non-adult), streamed so the full catalog never sits in memory. */
-    fun newest(xc: Xc, series: Boolean, n: Int = 12): JSONArray {
-        val all = runCatching { cats(xc, series, true) }.getOrDefault(emptyList()).filter { !isAdultGroup(it.name) && !NOT_NEW.containsMatchIn(it.name) }
+    // One streaming catalog pass for both Home and Search. Never retain account details in filenames.
+    private data class Catalog(val file: File, val newest: JSONArray)
+    private val indexes = mutableMapOf<Pair<Xc, Boolean>, Catalog>()
+    private val failedAt = mutableMapOf<Pair<Xc, Boolean>, Long>()
+    private var initialized = false
+
+    @Synchronized
+    private fun catalog(ctx: Context, xc: Xc, series: Boolean): Catalog {
+        val key = xc to series
+        val now = System.currentTimeMillis()
+        val old = indexes[key]?.takeIf { it.file.isFile }
+        if (old != null && now - old.file.lastModified() in 0L until 6 * 3600_000L) return old
+        if (now - (failedAt[key] ?: 0L) in 0L until 60_000L) return old ?: error("Catalog unavailable")
+        val dir = File(ctx.cacheDir, "title-index").apply { mkdirs() }
+        if (!initialized) {
+            dir.listFiles()?.forEach { it.delete() }
+            initialized = true
+        }
+        val file = File.createTempFile("titles", ".tsv", dir)
+        try {
+            val newest = file.bufferedWriter().use { buildCatalog(xc, series, it) }
+            return Catalog(file, newest).also {
+                indexes[key] = it
+                failedAt.remove(key)
+                old?.file?.delete()
+            }
+        } catch (e: Exception) {
+            file.delete()
+            failedAt[key] = now
+            return old ?: throw e
+        }
+    }
+
+    fun newest(ctx: Context, xc: Xc, series: Boolean): JSONArray = catalog(ctx, xc, series).newest
+    fun titleIndex(ctx: Context, xc: Xc, series: Boolean): File = catalog(ctx, xc, series).file
+
+    private fun buildCatalog(xc: Xc, series: Boolean, writer: java.io.BufferedWriter): JSONArray {
+        val n = 8
+        val categories = cats(xc, series, true)
+        val safeCategories = categories.filterNot { isAdultGroup(it.name) }.mapTo(hashSetOf()) { it.id }
+        val all = categories.filter { it.id in safeCategories && !NOT_NEW.containsMatchIn(it.name) }
         // Providers' "2026 Releases" / "Most Popular" / streaming-service sections beat raw upload dates, which are mostly foreign back catalog.
         val fresh = all.filter { NEW_CATS.containsMatchIn(it.name) }.map { it.id }.toSet()
         val allowed = fresh.ifEmpty { all.map { it.id }.toSet() }
         val top = java.util.PriorityQueue<Pair<Long, JSONObject>>(compareBy { it.first })
         val conn = java.net.URL(xc.api(if (series) "get_series" else "get_vod_streams")).openConnection() as java.net.HttpURLConnection
         conn.connectTimeout = 15000; conn.readTimeout = 120000
-        conn.inputStream.use { ins ->
+        try { conn.inputStream.use { ins ->
             val r = android.util.JsonReader(ins.reader())
             r.beginArray()
             while (r.hasNext()) {
@@ -74,7 +113,7 @@ object Vod {
                     val k = r.nextName()
                     if (r.peek() == android.util.JsonToken.NULL) { r.skipValue(); continue }
                     if (r.peek() == android.util.JsonToken.BEGIN_ARRAY || r.peek() == android.util.JsonToken.BEGIN_OBJECT) { r.skipValue(); continue }
-                    val v = r.nextString()
+                    val v = if (r.peek() == android.util.JsonToken.BOOLEAN) r.nextBoolean().toString() else r.nextString()
                     when (k) {
                         "stream_id", "series_id" -> id = v
                         "name" -> name = v
@@ -83,15 +122,21 @@ object Vod {
                         "year" -> year = v
                         "added", "last_modified" -> added = maxOf(added, v.toLongOrNull() ?: 0L)
                         "category_id" -> cat = v
-                        "is_adult" -> adult = v == "1"
+                        "is_adult" -> adult = v == "1" || v.equals("true", true)
                     }
                 }
                 r.endObject()
+                if (name.isNotBlank() && id.isNotBlank()) {
+                    val restricted = adult || cat !in safeCategories || isAdultGroup(name)
+                    writer.write(titleLine(name, id, year, ext, poster, restricted))
+                    writer.newLine()
+                }
                 if (adult || cat !in allowed || isAdultGroup(name) || name.isBlank() || id.isBlank() || name.any { it.code > 0xFF }) continue
                 top.add(added to JSONObject().put("id", id).put("title", name).put("poster", poster).put("ext", ext).put("year", year).put("series", series))
                 if (top.size > n) top.poll()
             }
-        }
+            r.endArray()
+        } } finally { conn.disconnect() }
         val out = JSONArray()
         top.sortedByDescending { it.first }.forEach { out.put(it.second) }
         return out
