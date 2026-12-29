@@ -1537,6 +1537,7 @@ private fun RecRow(time: String, title: String, sub: String, badge: String?, acc
 private fun SearchTab(a: MainActivity, accent: Color) {
     var q by rememberSaveable { mutableStateOf("") }
     val sources = a.config.value?.vodSources.orEmpty()
+    val allFilter = remember { FocusRequester() }
     val term = q.trim()
     val ready = term.length >= 2 || (term.length == 1 && term[0].isDigit())
     var section by rememberSaveable { mutableIntStateOf(0) }
@@ -1578,8 +1579,9 @@ private fun SearchTab(a: MainActivity, accent: Color) {
             value = q, onValueChange = { q = it }, singleLine = true, readOnly = !editing,
             textStyle = TextStyle(color = Palette.text, fontFamily = Palette.design?.family(), fontSize = 20.sp), cursorBrush = SolidColor(Palette.focus),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { kb?.hide(); editing = false; fm.moveFocus(FocusDirection.Down) }),
+            keyboardActions = KeyboardActions(onSearch = { kb?.hide(); editing = false; allFilter.requestFocus() }),
             modifier = Modifier
+                .focusProperties { down = allFilter }
                 .onFocusChanged { fieldFocused = it.isFocused; if (!it.isFocused) editing = false }
                 .onPreviewKeyEvent { e ->
                     if (e.type != KeyEventType.KeyDown) false
@@ -1587,7 +1589,7 @@ private fun SearchTab(a: MainActivity, accent: Color) {
                         Key.DirectionCenter, Key.Enter, Key.NumPadEnter -> {
                             if (editing) false else { editing = true; true }
                         }
-                        Key.DirectionDown -> { kb?.hide(); fm.moveFocus(FocusDirection.Down) }
+                        Key.DirectionDown -> { kb?.hide(); allFilter.requestFocus(); true }
                         Key.DirectionUp -> { kb?.hide(); fm.moveFocus(FocusDirection.Up) }
                         else -> false
                     }
@@ -1600,16 +1602,25 @@ private fun SearchTab(a: MainActivity, accent: Color) {
             },
         )
         val labels = listOf("All", "Live TV", "Movies", "TV Shows")
-        val counts = listOf("", if (results == null) "…" else (live.channels.size + live.shows.size).toString(),
+        val liveSuffix = if (live.channels.size == 40 || live.shows.size == 80) "+" else ""
+        val counts = listOf("", if (results == null) "…" else (live.channels.size + live.shows.size).toString() + liveSuffix,
             if (movies.loading) "…" else movies.count.toString(), if (series.loading) "…" else series.count.toString())
         SubChips(if (sources.isEmpty()) listOf(0, 1) else labels.indices.toList(), section,
-            { i -> labels[i] + if (ready && i != 0) "  ·  " + counts[i] else "" }, accent, Modifier.fillMaxWidth()) { section = it }
+            { i -> labels[i] + if (ready && i != 0) "  ·  " + counts[i] else "" }, accent, Modifier.fillMaxWidth(),
+            first = allFilter, up = field) { section = it }
         Spacer(Modifier.height(12.dp))
         if (!ready) {
             SearchNote("Type at least two letters or a channel number.")
         } else listState.SaveableStateProvider(section) {
             key(term) {
-                LazyColumn(contentPadding = PaddingValues(bottom = 56.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                val rows = rememberLazyListState()
+                var browsing by remember { mutableStateOf(false) }
+                // Asynchronous shelves must not pin a late result above the first visible row.
+                LaunchedEffect(fieldFocused, live.channels.size, movies.loading, series.loading) {
+                    if (!browsing) rows.scrollToItem(0)
+                }
+                LazyColumn(modifier = Modifier.onFocusChanged { browsing = it.hasFocus }, state = rows,
+                    contentPadding = PaddingValues(bottom = 56.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     if (showLive && live.channels.isNotEmpty()) item("ch") {
                         ChannelShelf(a, "Live TV  /  Channels", live.channels, guide, accent, null, showGroup = true)
                     }
